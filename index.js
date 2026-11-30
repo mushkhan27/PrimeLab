@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
@@ -6,14 +7,12 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
-// Connect to your shared database
-const dbURI = 'mongodb+srv://rexveekhan_db_user:PrimeLab123@cluster0.79yn9zn.mongodb.net/PrimeLab';
-
-mongoose.connect(dbURI)
+// Connect using the hidden environment variable
+mongoose.connect(process.env.MONGO_URI)
     .then(() => console.log("Connected to PrimeLab MongoDB Database"))
     .catch(err => console.log("Database connection error:", err));
 
-// Your Specific Schema
+// Schema
 const Inventory = mongoose.model('Inventory', new mongoose.Schema({
     itemName: String,
     batchNo: String,
