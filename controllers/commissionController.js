@@ -9,6 +9,7 @@ const TEST_PRICES = {
     'Lipid Profile': 800,
     'HbA1c': 700,
     'Dengue Test': 1200,
+    'Dengue': 1200,
     'Thyroid Panel': 1500
 };
 
@@ -165,41 +166,46 @@ async function getDoctorLedger(req, res) {
 
 // ---------- COMMISSIONS ----------
 
-// POST /api/commissions/log
-// Called when a sample becomes "Completed" (Moumita's module).
-// Body: { sampleId, doctorId, patientId, testType, testPrice (optional) }
-async function logCommission(req, res) {
+// Find the default price of a test. Capital letters do not matter ("cbc" = "CBC").
+function getTestPrice(testType) {
+    const wanted = String(testType).trim().toLowerCase();
+    const name = Object.keys(TEST_PRICES).find((key) => key.toLowerCase() === wanted);
+    return name ? TEST_PRICES[name] : undefined;
+}
+
+// Saves ONE commission entry and updates what we owe the doctor.
+// Used by both "log" (one sample) and "sync" (all completed samples).
+// It gives back { ok: true, entry, doctor } or { ok: false, statusCode, message }.
+async function addCommission({ sampleId, doctorId, patientId, testType, testPrice }) {
+    if (!sampleId || !doctorId || !testType) {
+        return { ok: false, statusCode: 400, message: 'sampleId, doctorId and testType are required.' };
+    }
+    if (!mongoose.isValidObjectId(doctorId)) {
+        return { ok: false, statusCode: 400, message: 'doctorId is not valid.' };
+    }
+
+    const doctor = await Doctor.findById(doctorId);
+    if (!doctor) {
+        return { ok: false, statusCode: 404, message: 'Doctor not found.' };
+    }
+
+    const alreadyLogged = await CommissionEntry.findOne({ sampleId });
+    if (alreadyLogged) {
+        return { ok: false, statusCode: 409, message: 'Commission for this sample is already logged.' };
+    }
+
+    // Use the price that was sent, otherwise look it up in the price list.
+    let price = getTestPrice(testType);
+    if (testPrice !== undefined && testPrice !== null && testPrice !== '') {
+        price = Number(testPrice);
+    }
+    if (price === undefined || Number.isNaN(price) || price < 0) {
+        return { ok: false, statusCode: 400, message: 'No valid price for "' + testType + '". Please send testPrice.' };
+    }
+
+    const commissionAmount = round2((price * doctor.commissionPercent) / 100);
+
     try {
-        const { sampleId, doctorId, patientId, testType, testPrice } = req.body || {};
-
-        if (!sampleId || !doctorId || !testType) {
-            return sendResponse(res, 400, false, 'sampleId, doctorId and testType are required.');
-        }
-        if (!mongoose.isValidObjectId(doctorId)) {
-            return sendResponse(res, 400, false, 'doctorId is not valid.');
-        }
-
-        const doctor = await Doctor.findById(doctorId);
-        if (!doctor) {
-            return sendResponse(res, 404, false, 'Doctor not found.');
-        }
-
-        const alreadyLogged = await CommissionEntry.findOne({ sampleId });
-        if (alreadyLogged) {
-            return sendResponse(res, 409, false, 'Commission for this sample is already logged.');
-        }
-
-        // Use the price that was sent, otherwise look it up in the price list.
-        let price = TEST_PRICES[testType];
-        if (testPrice !== undefined && testPrice !== null && testPrice !== '') {
-            price = Number(testPrice);
-        }
-        if (price === undefined || Number.isNaN(price) || price < 0) {
-            return sendResponse(res, 400, false, 'No valid price for "' + testType + '". Please send testPrice.');
-        }
-
-        const commissionAmount = round2((price * doctor.commissionPercent) / 100);
-
         const entry = await CommissionEntry.create({
             doctorId,
             sampleId,
@@ -212,13 +218,82 @@ async function logCommission(req, res) {
 
         // Update what we owe the doctor.
         const updatedDoctor = await recalculateOwed(doctorId);
-
-        return sendResponse(res, 201, true, 'Commission logged.', { entry, doctor: updatedDoctor });
+        return { ok: true, entry, doctor: updatedDoctor };
     } catch (error) {
         // Two requests for the same sampleId at the same time
         if (error.code === 11000) {
-            return sendResponse(res, 409, false, 'Commission for this sample is already logged.');
+            return { ok: false, statusCode: 409, message: 'Commission for this sample is already logged.' };
         }
+        throw error;
+    }
+}
+
+// POST /api/commissions/log
+// Logs the commission for ONE completed sample.
+// Body: { sampleId, doctorId, patientId, testType, testPrice (optional) }
+async function logCommission(req, res) {
+    try {
+        const result = await addCommission(req.body || {});
+        if (!result.ok) {
+            return sendResponse(res, result.statusCode, false, result.message);
+        }
+        return sendResponse(res, 201, true, 'Commission logged.', { entry: result.entry, doctor: result.doctor });
+    } catch (error) {
+        return sendResponse(res, 500, false, error.message);
+    }
+}
+
+// POST /api/commissions/sync
+// Looks at ALL samples with status "Completed" (Moumita's module) and logs the
+// commission for every sample that is not logged yet.
+// We only READ her samples. We never change them (Playbook rule).
+async function syncCompletedSamples(req, res) {
+    try {
+        const samples = await mongoose.connection
+            .collection('samples')
+            .find({ status: 'Completed' })
+            .toArray();
+
+        const logged = [];
+        const skipped = [];
+
+        for (const sample of samples) {
+            const sampleId = sample.sampleId;
+
+            // Already logged before: nothing to do.
+            const alreadyLogged = await CommissionEntry.findOne({ sampleId });
+            if (alreadyLogged) {
+                continue;
+            }
+
+            if (!sample.doctorId) {
+                skipped.push({ sampleId, reason: 'This sample has no doctorId.' });
+                continue;
+            }
+
+            const result = await addCommission({
+                sampleId,
+                doctorId: String(sample.doctorId),
+                patientId: sample.patientId,
+                testType: sample.testType,
+                testPrice: sample.testPrice
+            });
+
+            if (result.ok) {
+                logged.push(result.entry);
+            } else {
+                skipped.push({ sampleId, reason: result.message });
+            }
+        }
+
+        const message = 'Sync finished. ' + logged.length + ' logged, ' + skipped.length + ' skipped.';
+        return sendResponse(res, 200, true, message, {
+            loggedCount: logged.length,
+            skippedCount: skipped.length,
+            logged,
+            skipped
+        });
+    } catch (error) {
         return sendResponse(res, 500, false, error.message);
     }
 }
@@ -279,6 +354,7 @@ module.exports = {
     updateDoctor,
     getDoctorLedger,
     logCommission,
+    syncCompletedSamples,
     getCommissions,
     payCommission
 };

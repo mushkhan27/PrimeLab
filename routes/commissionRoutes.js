@@ -12,6 +12,7 @@ router.get('/doctors/:doctorId/ledger', commissionController.getDoctorLedger);
 
 // Commissions
 router.post('/commissions/log', commissionController.logCommission);
+router.post('/commissions/sync', commissionController.syncCompletedSamples);
 router.get('/commissions', commissionController.getCommissions);
 router.put('/commissions/:entryId/pay', commissionController.payCommission);
 
