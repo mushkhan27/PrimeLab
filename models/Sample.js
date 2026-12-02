@@ -24,6 +24,12 @@ const sampleSchema = new mongoose.Schema({
         required: true
     },
 
+    doctorId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Doctor',
+        required: true
+    },
+
     status: {
         type: String,
         enum: ['Collected', 'Processing', 'Completed'],
