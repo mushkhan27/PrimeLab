@@ -11,7 +11,7 @@ router.post('/deduct', async (req, res) => {
         const updatedItem = await Inventory.findOneAndUpdate(
             { itemName: itemName },
             { $inc: { quantity: -amountUsed } }, 
-            { new: true }
+            { returnDocument: 'after' } 
         );
 
         if (!updatedItem) {
