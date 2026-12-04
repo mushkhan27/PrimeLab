@@ -7,6 +7,9 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
+// Module 1 - Real-time Status Sync (Moumita)
+app.use('/api/samples', require('./routes/sampleRoutes'));
+
 // Module 1 - Doctor Commission Calculator (Argha)
 app.use('/api', require('./routes/commissionRoutes'));
 
@@ -15,7 +18,7 @@ mongoose.connect(process.env.MONGO_URI)
     .then(() => console.log("Connected to PrimeLab MongoDB Database"))
     .catch(err => console.log("Database connection error:", err));
 
-// isolated routes
+// isolated routes (Mushroor Module 1)
 const inventoryRoutes = require('./routes/inventoryRoutes');
 app.use('/api/inventory', inventoryRoutes);
 
