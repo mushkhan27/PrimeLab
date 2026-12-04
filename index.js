@@ -7,62 +7,32 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
-app.use('/api', require('./routes/commissionRoutes'));  
+// Module 1 - Doctor Commission Calculator (Argha)
+app.use('/api', require('./routes/commissionRoutes'));
 
-// Connect using the hidden environment variable
+// Connect to MongoDB database
 mongoose.connect(process.env.MONGO_URI)
     .then(() => console.log("Connected to PrimeLab MongoDB Database"))
     .catch(err => console.log("Database connection error:", err));
 
-// Schema
-const Inventory = mongoose.model('Inventory', new mongoose.Schema({
-    itemName: String,
-    batchNo: String,
-    quantity: Number,
-    expiryDate: String
-}));
+// isolated routes
+const inventoryRoutes = require('./routes/inventoryRoutes');
+app.use('/api/inventory', inventoryRoutes);
 
-// Feature 01
-
-app.post('/api/inventory/deduct', async (req, res) => {
-    try {
-        const { itemName, amountUsed } = req.body;
-        const updatedItem = await Inventory.findOneAndUpdate(
-            { itemName: itemName },
-            { $inc: { quantity: -amountUsed } }, 
-            { new: true }
-        );
-        res.status(200).json({ message: "Stock deducted successfully", updatedItem });
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-});
-
-// Feature 02: Closed-Loop Restock Verification
-
-app.post('/api/inventory/restock', async (req, res) => {
-    try {
-        const { itemName, receivedQuantity, isManagerApproved } = req.body;
-        if (!isManagerApproved) return res.status(403).json({ message: "Manager approval required" });
-
-        const restockedItem = await Inventory.findOneAndUpdate(
-            { itemName: itemName },
-            { $inc: { quantity: receivedQuantity } }, 
-            { new: true }
-        );
-        res.status(200).json({ message: "Restock verified and inventory updated", restockedItem });
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-});
-
-// Temporary Route to Insert Fake Data
+// Temporary route using fake data to test 
+const Inventory = require('./models/Inventory');
 app.post('/api/seed-inventory', async (req, res) => {
-    await Inventory.create([
-        { itemName: "Glucose reagent", batchNo: "GL-88213", quantity: 100, expiryDate: "14 Mar 2027" },
-        { itemName: "CBC diluent", batchNo: "CD-10806", quantity: 50, expiryDate: "02 Feb 2027" }
-    ]);
-    res.json({ message: "Inventory seeded!" });
+    try {
+        await Inventory.deleteMany({}); // Clears old data to prevent duplicate key errors
+        await Inventory.create([
+            { itemName: "Glucose reagent", batchNo: "GL-88213", quantity: 100, expiryDate: "14 Mar 2027" },
+            { itemName: "CBC diluent", batchNo: "CD-10806", quantity: 50, expiryDate: "02 Feb 2027" }
+        ]);
+        res.json({ message: "Inventory seeded!" });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
 });
 
+// Running the server using port 1631
 app.listen(1631, () => console.log(`Server running on port 1631`));
