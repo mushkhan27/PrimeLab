@@ -2,8 +2,20 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const http = require('http');
+const { Server } = require('socket.io');
 
 const app = express();
+const server = http.createServer(app);
+
+// Real-time updates for the sample tracker (Moumita)
+const io = new Server(server, {
+    cors: {
+        origin: "http://localhost:5173"
+    }
+});
+app.set('io', io);
+
 app.use(express.json());
 app.use(cors());
 
@@ -12,6 +24,14 @@ app.use('/api/samples', require('./routes/sampleRoutes'));
 
 // Module 1 - Doctor Commission Calculator (Argha)
 app.use('/api', require('./routes/commissionRoutes'));
+
+io.on('connection', (socket) => {
+    console.log("Socket connected:", socket.id);
+
+    socket.on('disconnect', () => {
+        console.log("Socket disconnected:", socket.id);
+    });
+});
 
 // Connect to MongoDB database
 mongoose.connect(process.env.MONGO_URI)
@@ -38,4 +58,4 @@ app.post('/api/seed-inventory', async (req, res) => {
 });
 
 // Running the server using port 1631
-app.listen(1631, () => console.log(`Server running on port 1631`));
+server.listen(1631, () => console.log(`Server running on port 1631`));
