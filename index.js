@@ -7,16 +7,16 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
-// Connect to MongoDB Atlas securely
+// Connect to MongoDB database
 mongoose.connect(process.env.MONGO_URI)
     .then(() => console.log("Connected to PrimeLab MongoDB Database"))
     .catch(err => console.log("Database connection error:", err));
 
-// Import and use your specific isolated routes
+// isolated routes
 const inventoryRoutes = require('./routes/inventoryRoutes');
 app.use('/api/inventory', inventoryRoutes);
 
-// Temporary Route to Insert Fake Data (so you can test deductions)
+// Temporary route using fake data to test 
 const Inventory = require('./models/Inventory');
 app.post('/api/seed-inventory', async (req, res) => {
     await Inventory.create([
@@ -26,5 +26,5 @@ app.post('/api/seed-inventory', async (req, res) => {
     res.json({ message: "Inventory seeded!" });
 });
 
-// Run server on your specific port
+// Running the server using port 1631
 app.listen(1631, () => console.log(`Server running on port 1631`));
