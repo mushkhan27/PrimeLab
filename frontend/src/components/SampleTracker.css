@@ -1,0 +1,264 @@
+
+.sample-tracker {
+    background: #f5f7f9;
+    padding: 24px;
+    border-radius: 12px;
+    color: #172438;
+    text-align: left;
+    font-family: Arial, sans-serif;
+    font-size: 14px;
+    color-scheme: light;
+}
+
+.sample-tracker * {
+    box-sizing: border-box;
+}
+
+.st-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.sample-tracker .st-heading h1 {
+    font-size: 28px;
+    font-weight: 700;
+    color: #172438;
+    margin: 0 0 8px;
+    letter-spacing: normal;
+}
+
+.st-heading p {
+    color: #64748b;
+}
+
+.st-online,
+.st-offline {
+    padding: 8px 14px;
+    border-radius: 20px;
+    font-size: 13px;
+}
+
+.st-online {
+    background: #d1fae5;
+    color: #047857;
+}
+
+.st-offline {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.st-summary {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-bottom: 22px;
+}
+
+.st-summary-card {
+    background: white;
+    border: 1px solid #dce3e8;
+    border-radius: 10px;
+    padding: 18px;
+}
+
+.st-summary-card p {
+    color: #64748b;
+    margin-bottom: 8px;
+}
+
+.sample-tracker .st-summary-card h2 {
+    color: #087b73;
+    font-size: 26px;
+    font-weight: bold;
+    margin: 0;
+}
+
+.st-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 22px;
+}
+
+.sample-tracker input,
+.sample-tracker select {
+    padding: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    background: white;
+    color: #172438;
+    font-size: 14px;
+    min-width: 0;
+}
+
+.st-toolbar input {
+    flex: 1;
+    min-width: 180px;
+}
+
+.sample-tracker button {
+    border: none;
+    border-radius: 7px;
+    padding: 12px 16px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.sample-tracker button:hover {
+    opacity: 0.85;
+}
+
+.sample-tracker button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.st-primary {
+    background: #087b73;
+    color: white;
+}
+
+.st-form {
+    background: white;
+    border: 1px solid #dce3e8;
+    padding: 22px;
+    border-radius: 10px;
+    margin-bottom: 24px;
+}
+
+.sample-tracker .st-form h2 {
+    font-size: 21px;
+    font-weight: bold;
+    color: #172438;
+    margin-bottom: 20px;
+}
+
+.st-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.st-form-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-weight: 600;
+}
+
+.st-board {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.st-column {
+    background: #e5eff3;
+    border-radius: 10px;
+    padding: 15px;
+    min-height: 320px;
+    border-top: 5px solid #64748b;
+}
+
+.st-column.processing {
+    border-top-color: #f59e0b;
+}
+
+.st-column.completed {
+    border-top-color: #00af60;
+}
+
+.st-column h3 {
+    display: flex;
+    justify-content: space-between;
+    font-size: 17px;
+    margin: 0 0 18px;
+}
+
+.st-sample-card {
+    background: white;
+    border-radius: 9px;
+    padding: 15px;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 5px #00000008;
+    overflow-wrap: anywhere;
+}
+
+.st-sample-card h4 {
+    font-size: 14px;
+    margin: 0 0 10px;
+}
+
+.st-sample-card p {
+    color: #64748b;
+    margin-bottom: 8px;
+    font-size: 13px;
+}
+
+.st-sample-card button {
+    width: 100%;
+    margin-top: 8px;
+}
+
+.st-processing-btn {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.st-complete-btn {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.st-completed-label {
+    background: #ccfbe5;
+    color: #00864a;
+    padding: 10px;
+    border-radius: 6px;
+    text-align: center;
+}
+
+.st-empty {
+    text-align: center;
+    color: #94a3b8;
+    margin-top: 30px;
+}
+
+.st-error,
+.st-success {
+    padding: 12px;
+    margin-bottom: 16px !important;
+    border-radius: 7px;
+}
+
+.st-error {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.st-success {
+    background: #d1fae5;
+    color: #047857;
+}
+
+@media (max-width: 750px) {
+    .st-summary {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .st-board,
+    .st-form-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .sample-tracker {
+        padding: 15px;
+    }
+}
+

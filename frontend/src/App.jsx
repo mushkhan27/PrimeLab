@@ -1,5 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
 import InventoryDeduction from './components/InventoryDeduction';
+import SampleTracker from './components/SampleTracker';
 import DoctorCommissions from './components/DoctorCommissions';
 
 function App() {
@@ -18,7 +19,7 @@ function App() {
         <Routes>
           <Route path="/inventory" element={<InventoryDeduction />} />
           <Route path="/commission" element={<DoctorCommissions />} />
-          <Route path="/samples" element={<div><h2>Moumita's Component Goes Here</h2></div>} />
+          <Route path="/samples" element={<SampleTracker />} />
           <Route path="/graphs" element={<div><h2>Raisha's Component Goes Here</h2></div>} />
         </Routes>
       </div>
