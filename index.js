@@ -25,6 +25,9 @@ app.use('/api/samples', require('./routes/sampleRoutes'));
 // Module 1 - Doctor Commission Calculator (Argha)
 app.use('/api', require('./routes/commissionRoutes'));
 
+// Module 1 - Graphs (Raisha)
+app.use('/api/graphs', require('./routes/graphRoutes'));
+
 io.on('connection', (socket) => {
     console.log("Socket connected:", socket.id);
 
