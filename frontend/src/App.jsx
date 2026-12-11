@@ -9,6 +9,7 @@ import ReportVerification from './components/ReportVerification';
 import PublicVerifyPage from './components/PublicVerifyPage';
 import SampleTracker from './components/SampleTracker';
 import DoctorCommissions from './components/DoctorCommissions';
+import Billing from './components/Billing';
 import Graphs from './components/Graphs';
 
 function ProtectedRoute({ children }) {
@@ -68,6 +69,7 @@ export default function App() {
             <Route path="reports" element={<ReportVerification />} />
             <Route path="samples" element={<SampleTracker />} />
             <Route path="commission" element={<DoctorCommissions />} />
+            <Route path="billing" element={<Billing />} />
             <Route path="graphs" element={<Graphs />} />
           </Route>
         </Routes>

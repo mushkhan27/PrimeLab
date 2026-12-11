@@ -30,6 +30,9 @@ app.use('/api/samples', require('./routes/sampleRoutes'));
 // Module 1 - Doctor Commission Calculator (Argha)
 app.use('/api', require('./routes/commissionRoutes'));
 
+// Module 2 - Smart Billing & Discounts (Argha)
+app.use('/api', require('./routes/billRoutes'));
+
 // Module 1 &2 Graphs and QR report verification 
 app.use('/api/graphs', require('./routes/graphRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
