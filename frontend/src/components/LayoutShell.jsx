@@ -17,7 +17,8 @@ export default function LayoutShell() {
     { to: '/purchase-orders', label: 'Purchase Orders', badge: 'M2' },
     { to: '/reports', label: 'QR Reports', badge: 'M2' },
     { to: '/graphs', label: 'Health Trends', badge: null },
-    { to: '/commission', label: 'Commissions', badge: null }
+    { to: '/commission', label: 'Commissions', badge: null },
+    { to: '/billing', label: 'Billing', badge: 'M2' }
   ];
 
   const roleColorMap = {
