@@ -15,7 +15,8 @@ export default function LayoutShell() {
     { to: '/samples', label: 'Samples', badge: 'Live' },
     { to: '/inventory', label: 'Inventory', badge: 'M1' },
     { to: '/purchase-orders', label: 'Purchase Orders', badge: 'M2' },
-    { to: '/graphs', label: 'Reports & Trends', badge: null },
+    { to: '/reports', label: 'QR Reports', badge: 'M2' },
+    { to: '/graphs', label: 'Health Trends', badge: null },
     { to: '/commission', label: 'Commissions', badge: null }
   ];
 
@@ -28,7 +29,7 @@ export default function LayoutShell() {
 
   return (
     <div className="pl-shell">
-      {/* Left Slate-Teal Sidebar (Matches Figma) */}
+      {/* Left Slate-Teal Sidebar */}
       <aside className="pl-sidebar">
         <div className="pl-sidebar-brand">
           <div className="pl-brand-mark">

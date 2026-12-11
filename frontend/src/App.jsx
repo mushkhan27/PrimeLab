@@ -5,6 +5,8 @@ import LayoutShell from './components/LayoutShell';
 import DashboardHome from './components/DashboardHome';
 import InventoryPage from './components/InventoryPage';
 import PurchaseOrdersPage from './components/PurchaseOrdersPage';
+import ReportVerification from './components/ReportVerification';
+import PublicVerifyPage from './components/PublicVerifyPage';
 import SampleTracker from './components/SampleTracker';
 import DoctorCommissions from './components/DoctorCommissions';
 import Graphs from './components/Graphs';
@@ -48,6 +50,10 @@ export default function App() {
             }
           />
 
+          {/* Public QR Code Scan Destination (Works without login) */}
+          <Route path="/verify" element={<PublicVerifyPage />} />
+          <Route path="/verify/:reportId" element={<PublicVerifyPage />} />
+
           <Route
             path="/"
             element={
@@ -59,6 +65,7 @@ export default function App() {
             <Route index element={<DashboardHome />} />
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="purchase-orders" element={<PurchaseOrdersPage />} />
+            <Route path="reports" element={<ReportVerification />} />
             <Route path="samples" element={<SampleTracker />} />
             <Route path="commission" element={<DoctorCommissions />} />
             <Route path="graphs" element={<Graphs />} />
