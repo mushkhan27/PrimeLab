@@ -1,11 +1,12 @@
+import { Link } from 'react-router-dom';
 
 import { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../api/client';
 import { io } from 'socket.io-client';
 import './SampleTracker.css';
 
 const BASE_URL = 'http://localhost:1631';
-const API = `${BASE_URL}/api/samples`;
+const API = '/samples';
 
 const statuses = ['Collected', 'Processing', 'Completed'];
 
@@ -49,12 +50,10 @@ function SampleTracker() {
 
         const fetchSamples = async () => {
             try {
-                const response = await axios.get(API);
+                const response = await api.get(API);
 
                 if (active) {
-                    setSamples(response.data.data.filter(
-                        sample => sample.sampleId?.startsWith('MOUMITA-TEST-')
-                    ));
+                    setSamples(response.data.data);
                 }
             } catch {
                 if (active) {
@@ -65,8 +64,8 @@ function SampleTracker() {
 
         const fetchDoctors = async () => {
             try {
-                const response = await axios.get(
-                    `${BASE_URL}/api/doctors`
+                const response = await api.get(
+                    '/doctors'
                 );
 
                 if (active) {
@@ -137,11 +136,9 @@ function SampleTracker() {
 
             const sampleId = form.sampleId.trim();
 
-            const response = await axios.post(API, {
+            const response = await api.post(API, {
                 ...form,
-                sampleId: sampleId.startsWith('MOUMITA-TEST-')
-                    ? sampleId
-                    : `MOUMITA-TEST-${sampleId}`,
+                sampleId: sampleId,
                 patientId: form.patientId.trim(),
                 patientName: form.patientName.trim()
             });
@@ -182,7 +179,7 @@ function SampleTracker() {
 
         try {
 
-            const response = await axios.put(
+            const response = await api.put(
                 `${API}/${encodeURIComponent(sampleId)}/status`,
                 { status }
             );
@@ -347,7 +344,7 @@ function SampleTracker() {
                             Sample ID
                             <input
                                 name="sampleId"
-                                placeholder="Example: 003"
+                                placeholder="Example: PL-1003"
                                 value={form.sampleId}
                                 onChange={handleChange}
                                 required
@@ -358,7 +355,7 @@ function SampleTracker() {
                             Patient ID
                             <input
                                 name="patientId"
-                                placeholder="Example: TEST-P003"
+                                placeholder="Example: PAT-1003"
                                 value={form.patientId}
                                 onChange={handleChange}
                                 required
@@ -369,7 +366,7 @@ function SampleTracker() {
                             Patient Name
                             <input
                                 name="patientName"
-                                placeholder="Enter fictional patient name"
+                                placeholder="Enter patient name"
                                 value={form.patientName}
                                 onChange={handleChange}
                                 required
@@ -400,7 +397,9 @@ function SampleTracker() {
                                 onChange={handleChange}
                                 required
                             >
-                                <option value="">Select Doctor</option>
+                                <option value="">
+        {doctors.length ? 'Select Doctor' : 'No doctors available'}
+    </option>
 
                                 {doctors.map(doctor => (
                                     <option
@@ -464,6 +463,12 @@ function SampleTracker() {
 
                                     <p>Test: {sample.testType}</p>
 
+    <p>
+        Doctor: {doctors.find(
+            doctor => doctor._id === sample.doctorId
+        )?.doctorName || 'Not available'}
+    </p>
+
                                     {status === 'Collected' && (
                                         <button
                                             className="st-processing-btn"
@@ -477,6 +482,23 @@ function SampleTracker() {
                                         >
                                             Start Processing
                                         </button>
+                                    )}
+
+
+                                    {status === 'Processing' && (
+                                        <Link
+                                            to={`/smart-forms?sampleId=${encodeURIComponent(sample.sampleId)}`}
+                                            className="st-primary"
+                                            style={{
+                                                display: 'block',
+                                                textAlign: 'center',
+                                                textDecoration: 'none',
+                                                marginBottom: '8px',
+                                                padding: '10px'
+                                            }}
+                                        >
+                                            Enter Laboratory Results →
+                                        </Link>
                                     )}
 
                                     {status === 'Processing' && (

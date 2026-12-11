@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import axios from 'axios';
+import api from '../api/client';
 import './SmartInputForm.css';
 
-const BASE_URL = 'http://localhost:1631';
-const SMART_FORMS_API = `${BASE_URL}/api/smart-forms`;
-const SAMPLES_API = `${BASE_URL}/api/samples`;
+
+const SMART_FORMS_API = '/smart-forms';
+const SAMPLES_API = '/samples';
 
 const initialSampleInfo = {
     reportId: '',
@@ -84,7 +84,6 @@ function SmartInputForm() {
     const [remarks, setRemarks] = useState('');
 
     const [selectedSampleKey, setSelectedSampleKey] = useState('');
-    const [showOnlyMoumitaSamples, setShowOnlyMoumitaSamples] = useState(true);
     const [submittedReport, setSubmittedReport] = useState(null);
     const [showJsonPreview, setShowJsonPreview] = useState(false);
 
@@ -102,9 +101,9 @@ function SmartInputForm() {
         const fetchInitial = async () => {
             try {
                 const [schemasRes, reportsRes, samplesRes] = await Promise.all([
-                    axios.get(`${SMART_FORMS_API}/schemas`),
-                    axios.get(`${SMART_FORMS_API}/reports`),
-                    axios.get(SAMPLES_API).catch(() => ({ data: { data: [] } }))
+                    api.get(`${SMART_FORMS_API}/schemas`),
+                    api.get(`${SMART_FORMS_API}/reports`),
+                    api.get(SAMPLES_API).catch(() => ({ data: { data: [] } }))
                 ]);
 
                 if (active) {
@@ -132,7 +131,7 @@ function SmartInputForm() {
 
     const refreshReports = async () => {
         try {
-            const response = await axios.get(`${SMART_FORMS_API}/reports`);
+            const response = await api.get(`${SMART_FORMS_API}/reports`);
             setReports(response.data.data || []);
         } catch {
             // Keep existing list if silent refresh fails
@@ -158,15 +157,7 @@ function SmartInputForm() {
         );
     }, [schemas, testSearch]);
 
-    const selectableSamples = useMemo(() => {
-        if (!showOnlyMoumitaSamples) {
-            return samples;
-        }
-        const moumitaSamples = samples.filter((sample) =>
-            sample.sampleId?.startsWith('MOUMITA-TEST-')
-        );
-        return moumitaSamples.length > 0 ? moumitaSamples : samples;
-    }, [samples, showOnlyMoumitaSamples]);
+    const selectableSamples = samples;
 
     const filteredReports = useMemo(() => {
         const needle = reportSearch.trim().toLowerCase();
@@ -221,6 +212,8 @@ function SmartInputForm() {
             return;
         }
 
+        setFormValues({});
+        setRemarks('');
         const matchedTestType = resolveMatchingTestType(schemas, sample.testType);
         setSampleInfo((prev) => ({
             ...prev,
@@ -242,6 +235,22 @@ function SmartInputForm() {
             handleTestTypeChange(matchedTestType);
         }
     };
+
+
+    useEffect(() => {
+        const sampleId = new URLSearchParams(
+            window.location.search
+        ).get('sampleId');
+
+        if (!sampleId || !samples.length || !schemas.length) {
+            return;
+        }
+
+        if (samples.some(item => item.sampleId === sampleId)) {
+            handleSampleSelect({ target: { value: sampleId } });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [samples, schemas]);
 
     const handleSampleInfoChange = (event) => {
         const { name, value } = event.target;
@@ -277,6 +286,18 @@ function SmartInputForm() {
 
         if (!selectedSchema) {
             setError('Please select a medical test type to load its specific input fields.');
+            return;
+        }
+
+        const existingReport = reports.find(
+            item =>
+                item.sampleId === sampleInfo.sampleId.trim() &&
+                item.testType === selectedSchema.testType &&
+                item.status === 'Submitted'
+        );
+
+        if (existingReport) {
+            handleViewReport(existingReport);
             return;
         }
 
@@ -379,7 +400,7 @@ function SmartInputForm() {
                 remarks: remarks.trim()
             };
 
-            const response = await axios.post(`${SMART_FORMS_API}/reports`, payload);
+            const response = await api.post(`${SMART_FORMS_API}/reports`, payload);
             const saved = response.data.data;
 
             await refreshReports();
@@ -436,7 +457,7 @@ function SmartInputForm() {
         setMessage('');
         setBusy(true);
         try {
-            await axios.delete(`${SMART_FORMS_API}/reports/${encodeURIComponent(reportId)}`);
+            await api.delete(`${SMART_FORMS_API}/reports/${encodeURIComponent(reportId)}`);
             setReports((prev) => prev.filter((item) => item.reportId !== reportId));
             setMessage(`Draft ${reportId} deleted.`);
         } catch (err) {
@@ -535,16 +556,7 @@ function SmartInputForm() {
                                 <label htmlFor="sf-sample-select">
                                     Quick-Fill from Sample Tracker (Optional)
                                 </label>
-                                <label className="sf-checkbox-inline">
-                                    <input
-                                        type="checkbox"
-                                        checked={showOnlyMoumitaSamples}
-                                        onChange={(e) =>
-                                            setShowOnlyMoumitaSamples(e.target.checked)
-                                        }
-                                    />
-                                    Show my samples first
-                                </label>
+
                             </div>
                             <select
                                 id="sf-sample-select"
