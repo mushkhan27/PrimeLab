@@ -1,0 +1,97 @@
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+
+export default function LayoutShell() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  function handleLogout() {
+    logout();
+    navigate('/login');
+  }
+
+  const navItems = [
+    { to: '/', label: 'Dashboard', exact: true, badge: null },
+    { to: '/samples', label: 'Samples', badge: 'Live' },
+    { to: '/inventory', label: 'Inventory', badge: 'M1' },
+    { to: '/purchase-orders', label: 'Purchase Orders', badge: 'M2' },
+    { to: '/graphs', label: 'Reports & Trends', badge: null },
+    { to: '/commission', label: 'Commissions', badge: null }
+  ];
+
+  const roleColorMap = {
+    Manager: 'pl-role-manager',
+    Owner: 'pl-role-owner',
+    Technician: 'pl-role-tech',
+    Patient: 'pl-role-patient'
+  };
+
+  return (
+    <div className="pl-shell">
+      {/* Left Slate-Teal Sidebar (Matches Figma) */}
+      <aside className="pl-sidebar">
+        <div className="pl-sidebar-brand">
+          <div className="pl-brand-mark">
+            <span className="pl-brand-cross">+</span>
+            <span>PrimeLab</span>
+          </div>
+          <p className="pl-brand-caption">Diagnostic Operations</p>
+        </div>
+
+        <nav className="pl-nav">
+          <div className="pl-nav-section">OPERATIONS</div>
+          {navItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.exact}
+              className={({ isActive }) => (isActive ? 'pl-nav-link active' : 'pl-nav-link')}
+            >
+              <span>{item.label}</span>
+              {item.badge && <span className="pl-nav-tag">{item.badge}</span>}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="pl-sidebar-footer">
+          <div className="pl-user-card">
+            <div className="pl-user-avatar">
+              {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
+            </div>
+            <div className="pl-user-meta">
+              <div className="pl-user-name">{user?.name || 'Staff Member'}</div>
+              <div className="pl-user-email">{user?.email}</div>
+            </div>
+          </div>
+
+          <button type="button" className="pl-logout-btn" onClick={handleLogout}>
+            Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Workspace Canvas */}
+      <div className="pl-workspace">
+        <header className="pl-topbar">
+          <div className="pl-topbar-left">
+            <span className="pl-status-dot"></span>
+            <span className="pl-topbar-text">PrimeLab Central Diagnostic Lab &bull; Dhaka</span>
+          </div>
+
+          <div className="pl-topbar-right">
+            <span className={`pl-role-badge ${roleColorMap[user?.role] || ''}`}>
+              Role: {user?.role || 'Guest'}
+            </span>
+            {user?.badgeOrPatientId && (
+              <span className="pl-id-pill">{user.badgeOrPatientId}</span>
+            )}
+          </div>
+        </header>
+
+        <main className="pl-content">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

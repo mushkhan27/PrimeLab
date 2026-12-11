@@ -19,6 +19,11 @@ app.set('io', io);
 app.use(express.json());
 app.use(cors());
 
+
+// Authentication and role bassed access
+app.use('/api/auth', require('./routes/authRoutes'));
+
+
 // Module 1 - Real-time Status Sync (Moumita)
 app.use('/api/samples', require('./routes/sampleRoutes'));
 
