@@ -1,0 +1,183 @@
+.qr-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.qr-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.qr-span-2 {
+  grid-column: span 2;
+}
+
+/* Official Printable Diagnostic Certificate */
+.qr-certificate {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-top: 5px solid #0f766e;
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+
+.qr-cert-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.qr-cert-lab {
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f2e32;
+}
+
+.qr-cert-sub {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.qr-code-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.qr-code-caption {
+  display: block;
+  margin-top: 6px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: #0f766e;
+}
+
+.qr-patient-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 13px;
+}
+
+.qr-patient-strip span {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.qr-result-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 16px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.qr-result-val {
+  font-size: 22px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.qr-hash-box {
+  background: #f0fdfa;
+  border: 1px dashed #5eead4;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: #115e59;
+  word-break: break-all;
+}
+
+.qr-cert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* Verification Result Banner (Public & Portal) */
+.qr-verify-valid {
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  border-left: 5px solid #059669;
+  border-radius: 12px;
+  padding: 20px;
+  color: #065f46;
+}
+
+.qr-verify-invalid {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  border-left: 5px solid #dc2626;
+  border-radius: 12px;
+  padding: 20px;
+  color: #991b1b;
+}
+
+.qr-verify-title {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.qr-public-shell {
+  min-height: 100vh;
+  background: #f8fafc;
+  padding: 40px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.qr-public-card {
+  width: 100%;
+  max-width: 620px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 28px;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+}
+
+@media (max-width: 920px) {
+  .qr-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .pl-sidebar,
+  .pl-topbar,
+  .qr-no-print {
+    display: none !important;
+  }
+  .pl-content {
+    padding: 0 !important;
+  }
+  .qr-certificate {
+    box-shadow: none !important;
+    border: 1px solid #94a3b8 !important;
+  }
+}
