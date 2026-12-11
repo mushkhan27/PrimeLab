@@ -27,6 +27,9 @@ app.use('/api/auth', require('./routes/authRoutes'));
 // Module 1 - Real-time Status Sync (Moumita)
 app.use('/api/samples', require('./routes/sampleRoutes'));
 
+// Module 2 - Smart Input Forms (Moumita)
+app.use('/api/smart-forms', require('./routes/smartFormRoutes'));
+
 // Module 1 - Doctor Commission Calculator (Argha)
 app.use('/api', require('./routes/commissionRoutes'));
 
