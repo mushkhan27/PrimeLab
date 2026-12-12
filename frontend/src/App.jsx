@@ -11,6 +11,7 @@ import SampleTracker from './components/SampleTracker';
 import DoctorCommissions from './components/DoctorCommissions';
 import Billing from './components/Billing';
 import Graphs from './components/Graphs';
+import SmartInputForm from './components/SmartInputForm';
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -68,6 +69,7 @@ export default function App() {
             <Route path="purchase-orders" element={<PurchaseOrdersPage />} />
             <Route path="reports" element={<ReportVerification />} />
             <Route path="samples" element={<SampleTracker />} />
+            <Route path="smart-forms" element={<SmartInputForm />} />
             <Route path="commission" element={<DoctorCommissions />} />
             <Route path="billing" element={<Billing />} />
             <Route path="graphs" element={<Graphs />} />
