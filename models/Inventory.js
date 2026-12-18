@@ -29,6 +29,18 @@ const inventorySchema = new mongoose.Schema(
         expiryDate: {
             type: String,
             required: true
+        },
+        // Added for Module 3: Silent Theft & Anomaly Detection
+        totalDeducted: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+        spillTolerancePercent: {
+            type: Number,
+            default: 5,
+            min: 0,
+            max: 100
         }
     },
     { timestamps: true }

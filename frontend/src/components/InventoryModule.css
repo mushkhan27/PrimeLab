@@ -388,9 +388,21 @@
   font-size: 14px;
   font-weight: 500;
 }
+/* ---------- Restock Request Form ---------- */
+.pl-restock-panel {
+  margin-top: 20px;
+}
 
+.pl-restock-form {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr auto;
+  gap: 14px;
+  align-items: end;
+  margin-top: 14px;
+}
 @media (max-width: 820px) {
   .pl-deduct-form,
+  .pl-restock-form,
   .pl-invoice-grid {
     grid-template-columns: 1fr;
   }

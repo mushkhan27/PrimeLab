@@ -25,6 +25,11 @@ export default function LayoutShell() {
     { to: '/billing', label: 'Billing', badge: 'M2' }
   ];
 
+  // Module 3: Owner-only audit alerts
+  if (user?.role === 'Owner') {
+    navItems.push({ to: '/anomalies', label: 'Audit Alerts', badge: 'M3' });
+  }
+
   const visibleNavItems = navItems.filter(
     (item) => !item.roles || (user?.role && item.roles.includes(user.role))
   );
