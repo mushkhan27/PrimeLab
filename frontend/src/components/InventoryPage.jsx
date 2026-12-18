@@ -16,6 +16,11 @@ export default function InventoryPage() {
   const [deductItem, setDeductItem] = useState('');
   const [deductAmount, setDeductAmount] = useState(2);
 
+  // Restock Request form state (feeds silent check on the backend)
+  const [restockItem, setRestockItem] = useState('');
+  const [restockPhysical, setRestockPhysical] = useState('');
+  const [restockQty, setRestockQty] = useState('10');
+
   // Feedback & busy state
   const [banner, setBanner] = useState(null); // { type: 'success' | 'error', text: string }
   const [busy, setBusy] = useState(false);
@@ -28,6 +33,10 @@ export default function InventoryPage() {
 
       if (list.length > 0 && !deductItem) {
         setDeductItem(list[0].itemName);
+      }
+
+      if (list.length > 0 && !restockItem) {
+        setRestockItem(list[0].itemName);
       }
 
       if (autoSelectAlerts) {
@@ -137,6 +146,42 @@ export default function InventoryPage() {
       setBanner({
         type: 'error',
         text: err.response?.data?.message || 'Failed to deduct stock.'
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Module 3: Standard Restock Request (backend handles silent audit check)
+  async function handleRestockSubmit(e) {
+    e.preventDefault();
+    if (!restockItem) return;
+
+    if (restockPhysical === '') {
+      setBanner({ type: 'error', text: 'Enter the physical stock remaining on the shelf.' });
+      return;
+    }
+
+    setBusy(true);
+    setBanner(null);
+
+    try {
+      const res = await api.post('/inventory/restock-requests', {
+        itemName: restockItem,
+        physicalRemaining: Number(restockPhysical),
+        requestedQuantity: Number(restockQty)
+      });
+      setBanner({
+        type: 'success',
+        text: res.data.message
+      });
+      setRestockPhysical('');
+      setRestockQty('10');
+      await fetchInventory(false);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err.response?.data?.message || 'Unable to submit restock request.'
       });
     } finally {
       setBusy(false);
@@ -444,6 +489,56 @@ export default function InventoryPage() {
 
           <button type="submit" className="pl-btn pl-btn-primary" disabled={busy || items.length === 0}>
             Complete Test &amp; Deduct
+          </button>
+        </form>
+      </div>
+
+      {/* Standard Restock Request Card */}
+      <div className="pl-deduct-panel pl-restock-panel">
+        <div>
+          <h3 style={{ margin: 0, fontSize: '16px' }}>Request Restock</h3>
+          <p style={{ margin: '2px 0 0', fontSize: '13px', color: '#64748b' }}>
+            Enter the physical count left on the shelf to queue a new purchase order for manager review.
+          </p>
+        </div>
+
+        <form onSubmit={handleRestockSubmit} className="pl-restock-form">
+          <div className="pl-field">
+            <label>Reagent / Chemical</label>
+            <select value={restockItem} onChange={(e) => setRestockItem(e.target.value)}>
+              {items.map((item) => (
+                <option key={item._id} value={item.itemName}>
+                  {item.itemName} ({item.unit})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="pl-field">
+            <label>Physical Stock Remaining</label>
+            <input
+              type="number"
+              min="0"
+              required
+              placeholder="e.g. 10"
+              value={restockPhysical}
+              onChange={(e) => setRestockPhysical(e.target.value)}
+            />
+          </div>
+
+          <div className="pl-field">
+            <label>Quantity to Order</label>
+            <input
+              type="number"
+              min="1"
+              required
+              value={restockQty}
+              onChange={(e) => setRestockQty(e.target.value)}
+            />
+          </div>
+
+          <button type="submit" className="pl-btn pl-btn-primary" disabled={busy || items.length === 0}>
+            Submit Restock Request
           </button>
         </form>
       </div>

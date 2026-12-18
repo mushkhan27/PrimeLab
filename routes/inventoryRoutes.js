@@ -1,7 +1,9 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const Inventory = require('../models/Inventory');
 const PurchaseOrder = require('../models/PurchaseOrder');
+const AnomalyAlert = require('../models/AnomalyAlert');
 const { verifyToken, requireRole } = require('../middleware/authMiddleware');
 
 // Helper: calculate stock status ("OK", "Low stock", "Expiring in 30 days", "Expired")
@@ -13,37 +15,41 @@ function getStockStatus(item) {
         const diffMs = parsedExpiry.getTime() - today.getTime();
         const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 
-        if (diffDays < 0) {
-            return 'Expired';
-        }
-        if (diffDays <= 30) {
-            return 'Expiring in 30 days';
-        }
+        if (diffDays < 0) return 'Expired';
+        if (diffDays <= 30) return 'Expiring in 30 days';
     }
 
-    if (item.quantity <= item.minThreshold) {
-        return 'Low stock';
-    }
-
+    if (item.quantity <= item.minThreshold) return 'Low stock';
     return 'OK';
+}
+
+// Helper: build next PO number (reused by both PO routes)
+async function generatePoNumber() {
+    const count = await PurchaseOrder.countDocuments();
+    const nextNumber = String(143 + count).padStart(4, '0');
+    return `PO-2026-${nextNumber}`;
+}
+
+// Helper: format today's date consistently
+function getTodayText() {
+    return new Date().toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+    });
 }
 
 // GET /api/inventory -> Fetch all reagents with computed alert statuses
 router.get('/', async (req, res) => {
     try {
         const items = await Inventory.find().sort({ itemName: 1 });
-        const enrichedItems = [];
-
-        for (let i = 0; i < items.length; i++) {
-            const plainItem = items[i].toObject();
+        const enrichedItems = items.map((item) => {
+            const plainItem = item.toObject();
             plainItem.status = getStockStatus(plainItem);
-            enrichedItems.push(plainItem);
-        }
-
-        res.status(200).json({
-            success: true,
-            data: enrichedItems
+            return plainItem;
         });
+
+        res.status(200).json({ success: true, data: enrichedItems });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -54,15 +60,16 @@ router.get('/', async (req, res) => {
 router.post('/deduct', async (req, res) => {
     try {
         const { itemName, amountUsed } = req.body;
+        const usedQty = Number(amountUsed);
 
-        if (!itemName || !amountUsed || Number(amountUsed) <= 0) {
+        if (!itemName || !usedQty || usedQty <= 0) {
             return res.status(400).json({
                 success: false,
                 message: 'Valid itemName and positive amountUsed are required.'
             });
         }
 
-        const existing = await Inventory.findOne({ itemName: itemName });
+        const existing = await Inventory.findOne({ itemName });
         if (!existing) {
             return res.status(404).json({
                 success: false,
@@ -70,23 +77,29 @@ router.post('/deduct', async (req, res) => {
             });
         }
 
-        if (existing.quantity < Number(amountUsed)) {
+        if (existing.quantity < usedQty) {
             return res.status(400).json({
                 success: false,
                 message: `Insufficient stock. Only ${existing.quantity} ${existing.unit} available.`
             });
         }
 
+        // Track both remaining quantity AND total deducted for Module 3 cycle math
         const updatedItem = await Inventory.findOneAndUpdate(
-            { itemName: itemName },
-            { $inc: { quantity: -Number(amountUsed) } },
+            { itemName },
+            {
+                $inc: {
+                    quantity: -usedQty,
+                    totalDeducted: usedQty
+                }
+            },
             { returnDocument: 'after' }
         );
 
         res.status(200).json({
             success: true,
             message: 'Stock deducted successfully',
-            updatedItem: updatedItem,
+            updatedItem,
             data: updatedItem
         });
     } catch (error) {
@@ -108,7 +121,7 @@ router.post('/restock', async (req, res) => {
         }
 
         const restockedItem = await Inventory.findOneAndUpdate(
-            { itemName: itemName },
+            { itemName },
             { $inc: { quantity: Number(receivedQuantity) } },
             { returnDocument: 'after' }
         );
@@ -123,7 +136,7 @@ router.post('/restock', async (req, res) => {
         res.status(200).json({
             success: true,
             message: 'Restock verified and inventory updated',
-            restockedItem: restockedItem,
+            restockedItem,
             data: restockedItem
         });
     } catch (error) {
@@ -141,7 +154,7 @@ router.get('/purchase-orders', async (req, res) => {
     }
 });
 
-// POST /api/inventory/purchase-orders -> Generate a new Pending Purchase Order from selected items
+// POST /api/inventory/purchase-orders -> Generate a new Pending Purchase Order
 router.post('/purchase-orders', verifyToken, async (req, res) => {
     try {
         const { supplier, items } = req.body;
@@ -153,32 +166,20 @@ router.post('/purchase-orders', verifyToken, async (req, res) => {
             });
         }
 
-        const count = await PurchaseOrder.countDocuments();
-        const nextNumber = String(143 + count).padStart(4, '0');
-        const poNumber = `PO-2026-${nextNumber}`;
-
-        const todayText = new Date().toLocaleDateString('en-GB', {
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric'
-        });
-
-        const formattedItems = [];
-        for (let i = 0; i < items.length; i++) {
-            formattedItems.push({
-                itemName: items[i].itemName,
-                orderedQuantity: Number(items[i].orderedQuantity) || 20,
-                unit: items[i].unit || 'bottles',
-                receivedQuantity: Number(items[i].orderedQuantity) || 20,
-                batchNo: items[i].batchNo || '',
-                expiryDate: items[i].expiryDate || ''
-            });
-        }
+        const poNumber = await generatePoNumber();
+        const formattedItems = items.map((item) => ({
+            itemName: item.itemName,
+            orderedQuantity: Number(item.orderedQuantity) || 20,
+            unit: item.unit || 'bottles',
+            receivedQuantity: Number(item.orderedQuantity) || 20,
+            batchNo: item.batchNo || '',
+            expiryDate: item.expiryDate || ''
+        }));
 
         const newPO = await PurchaseOrder.create({
-            poNumber: poNumber,
+            poNumber,
             supplier: supplier || 'MediChem Supplies Ltd',
-            orderedOn: todayText,
+            orderedOn: getTodayText(),
             status: 'Pending',
             items: formattedItems
         });
@@ -200,7 +201,7 @@ router.post('/purchase-orders/:poNumber/receive', verifyToken, requireRole('Mana
         const { poNumber } = req.params;
         const { items, invoiceNumber, invoiceFileName } = req.body;
 
-        const po = await PurchaseOrder.findOne({ poNumber: poNumber });
+        const po = await PurchaseOrder.findOne({ poNumber });
         if (!po) {
             return res.status(404).json({
                 success: false,
@@ -215,9 +216,7 @@ router.post('/purchase-orders/:poNumber/receive', verifyToken, requireRole('Mana
             });
         }
 
-        // Validate every line item against Figma rules before touching inventory
         const validationErrors = [];
-
         if (!invoiceNumber || !invoiceNumber.trim()) {
             validationErrors.push('Supplier invoice number is required.');
         }
@@ -248,7 +247,7 @@ router.post('/purchase-orders/:poNumber/receive', verifyToken, requireRole('Mana
             });
         }
 
-        // All checks passed -> Atomically increment inventory stock and update batch/expiry
+        // Atomically add stock, update batch/expiry, and reset totalDeducted for the new cycle
         for (let i = 0; i < items.length; i++) {
             const line = items[i];
             const receivedQty = Number(line.receivedQuantity);
@@ -260,7 +259,8 @@ router.post('/purchase-orders/:poNumber/receive', verifyToken, requireRole('Mana
                         $inc: { quantity: receivedQty },
                         $set: {
                             batchNo: line.batchNo.trim(),
-                            expiryDate: line.expiryDate.trim()
+                            expiryDate: line.expiryDate.trim(),
+                            totalDeducted: 0
                         }
                     }
                 );
@@ -285,11 +285,202 @@ router.post('/purchase-orders/:poNumber/receive', verifyToken, requireRole('Mana
     }
 });
 
-// POST /api/inventory/seed-demo -> Seed Figma reagents + Purchase Orders
+// =====================================================================
+// Feature 03 (Module 3): Silent Theft & Anomaly Detection
+// =====================================================================
+
+// POST /api/inventory/restock-requests
+// Looks like a normal restock request. Checks spill math silently in the background.
+router.post('/restock-requests', verifyToken, async (req, res) => {
+    try {
+        const { itemName, physicalRemaining, requestedQuantity } = req.body || {};
+        const reqQty = Number(requestedQuantity);
+
+        if (!itemName || !String(itemName).trim()) {
+            return res.status(400).json({ success: false, message: 'Reagent name is required.' });
+        }
+
+        // Check explicitly against empty/null so 0 is accepted as a valid count
+        if (physicalRemaining === undefined || physicalRemaining === null || physicalRemaining === '') {
+            return res.status(400).json({ success: false, message: 'Physical stock remaining is required.' });
+        }
+
+        const reportedPhysical = Number(physicalRemaining);
+        if (isNaN(reportedPhysical) || reportedPhysical < 0) {
+            return res.status(400).json({ success: false, message: 'Physical stock remaining cannot be negative.' });
+        }
+
+        if (isNaN(reqQty) || reqQty <= 0) {
+            return res.status(400).json({ success: false, message: 'Requested quantity must be greater than 0.' });
+        }
+
+        const item = await Inventory.findOne({ itemName: String(itemName).trim() });
+        if (!item) {
+            return res.status(404).json({ success: false, message: 'Reagent not found in inventory.' });
+        }
+
+        // 1. Always create the Pending PO normally so the technician sees standard workflow
+        const poNumber = await generatePoNumber();
+        const newPO = await PurchaseOrder.create({
+            poNumber,
+            supplier: 'MediChem Supplies Ltd',
+            orderedOn: getTodayText(),
+            status: 'Pending',
+            items: [
+                {
+                    itemName: item.itemName,
+                    orderedQuantity: reqQty,
+                    unit: item.unit,
+                    receivedQuantity: reqQty,
+                    batchNo: item.batchNo,
+                    expiryDate: item.expiryDate
+                }
+            ]
+        });
+
+        // 2. Run discrepancy math silently (no alerts sent to requester or global Socket.io)
+        const expectedStock = item.quantity;
+        const deductedSoFar = item.totalDeducted || 0;
+        const cycleBaseline = Math.max(expectedStock + deductedSoFar, 1);
+        const tolerance = item.spillTolerancePercent !== undefined ? item.spillTolerancePercent : 5;
+
+        const missingAmount = Math.max(expectedStock - reportedPhysical, 0);
+        const missingPercent = Number(((missingAmount / cycleBaseline) * 100).toFixed(2));
+        const isEarlyRestock = expectedStock > item.minThreshold;
+
+        if (missingPercent > tolerance) {
+            const severity = isEarlyRestock || missingPercent >= tolerance * 2 ? 'High' : 'Medium';
+            const reasonParts = [
+                `Expected ${expectedStock} ${item.unit}, reported ${reportedPhysical} ${item.unit}.`,
+                `Missing ${missingAmount} ${item.unit} (${missingPercent}% of ${cycleBaseline}-unit cycle, tolerance ${tolerance}%).`
+            ];
+            if (isEarlyRestock) {
+                reasonParts.push(`Early restock flagged: on-hand (${expectedStock}) is above minimum (${item.minThreshold}).`);
+            }
+
+            await AnomalyAlert.create({
+                itemName: item.itemName,
+                batchNo: item.batchNo,
+                requestedBy: req.user.name,
+                requestedByRole: req.user.role,
+                expectedStock,
+                reportedPhysicalStock: reportedPhysical,
+                missingAmount,
+                cycleBaseline,
+                missingPercent,
+                spillTolerancePercent: tolerance,
+                unit: item.unit,
+                isEarlyRestock,
+                severity,
+                status: 'Open',
+                reason: reasonParts.join(' '),
+                linkedPoNumber: poNumber
+            });
+        }
+
+        // 3. Return identical neutral response regardless of whether an alert fired
+        res.status(201).json({
+            success: true,
+            message: `Restock request submitted. Purchase Order ${poNumber} queued for manager review.`,
+            data: newPO
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// GET /api/inventory/anomalies -> Owner-only silent audit alerts + KPI summary
+router.get('/anomalies', verifyToken, requireRole('Owner'), async (req, res) => {
+    try {
+        const filter = {};
+        if (req.query.status && req.query.status !== 'All') {
+            filter.status = req.query.status;
+        }
+
+        const [alerts, allAlerts] = await Promise.all([
+            AnomalyAlert.find(filter).sort({ createdAt: -1 }),
+            AnomalyAlert.find().select('status severity')
+        ]);
+
+        const summary = {
+            total: allAlerts.length,
+            open: 0,
+            investigating: 0,
+            resolved: 0,
+            dismissed: 0,
+            highSeverityOpen: 0
+        };
+
+        for (let i = 0; i < allAlerts.length; i++) {
+            const a = allAlerts[i];
+            if (a.status === 'Open') {
+                summary.open++;
+                if (a.severity === 'High') summary.highSeverityOpen++;
+            } else if (a.status === 'Investigating') {
+                summary.investigating++;
+            } else if (a.status === 'Resolved') {
+                summary.resolved++;
+            } else if (a.status === 'Dismissed') {
+                summary.dismissed++;
+            }
+        }
+
+        res.status(200).json({ success: true, summary, data: alerts });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// PATCH /api/inventory/anomalies/:id -> Owner-only status/note update
+router.patch('/anomalies/:id', verifyToken, requireRole('Owner'), async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({ success: false, message: 'Invalid alert ID.' });
+        }
+
+        const alert = await AnomalyAlert.findById(id);
+        if (!alert) {
+            return res.status(404).json({ success: false, message: 'Anomaly alert not found.' });
+        }
+
+        const { status, ownerNote } = req.body || {};
+        const allowedStatuses = ['Open', 'Investigating', 'Resolved', 'Dismissed'];
+
+        if (status !== undefined) {
+            if (!allowedStatuses.includes(status)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Status must be one of: ${allowedStatuses.join(', ')}.`
+                });
+            }
+            alert.status = status;
+        }
+
+        if (ownerNote !== undefined) {
+            alert.ownerNote = String(ownerNote).trim();
+        }
+
+        alert.reviewedBy = req.user.name;
+        alert.reviewedAt = new Date();
+        await alert.save();
+
+        res.status(200).json({
+            success: true,
+            message: `Alert marked as ${alert.status}.`,
+            data: alert
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// POST /api/inventory/seed-demo -> Seed Figma reagents, Purchase Orders & reset alerts
 router.post('/seed-demo', async (req, res) => {
     try {
         await Inventory.deleteMany({});
         await PurchaseOrder.deleteMany({});
+        await AnomalyAlert.deleteMany({});
 
         const nextWeek = new Date();
         nextWeek.setDate(nextWeek.getDate() + 18);
@@ -306,7 +497,9 @@ router.post('/seed-demo', async (req, res) => {
                 quantity: 3,
                 minThreshold: 12,
                 unit: 'bottles',
-                expiryDate: '14 Mar 2027'
+                expiryDate: '14 Mar 2027',
+                totalDeducted: 45,
+                spillTolerancePercent: 5
             },
             {
                 itemName: 'Urine test strips',
@@ -314,7 +507,9 @@ router.post('/seed-demo', async (req, res) => {
                 quantity: 2,
                 minThreshold: 10,
                 unit: 'boxes',
-                expiryDate: expiringSoonText
+                expiryDate: expiringSoonText,
+                totalDeducted: 38,
+                spillTolerancePercent: 5
             },
             {
                 itemName: 'CBC diluent',
@@ -322,7 +517,9 @@ router.post('/seed-demo', async (req, res) => {
                 quantity: 5,
                 minThreshold: 20,
                 unit: 'bottles',
-                expiryDate: '02 Feb 2027'
+                expiryDate: '02 Feb 2027',
+                totalDeducted: 55,
+                spillTolerancePercent: 5
             },
             {
                 itemName: 'HbA1c reagent kit',
@@ -330,7 +527,9 @@ router.post('/seed-demo', async (req, res) => {
                 quantity: 14,
                 minThreshold: 6,
                 unit: 'kits',
-                expiryDate: '20 Jan 2027'
+                expiryDate: '20 Jan 2027',
+                totalDeducted: 6,
+                spillTolerancePercent: 5
             }
         ]);
 
@@ -390,7 +589,7 @@ router.post('/seed-demo', async (req, res) => {
 
         res.status(200).json({
             success: true,
-            message: 'Inventory reagents and Purchase Orders seeded!'
+            message: 'Inventory reagents, Purchase Orders, and audit baseline seeded!'
         });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
