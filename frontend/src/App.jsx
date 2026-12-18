@@ -5,6 +5,7 @@ import LayoutShell from './components/LayoutShell';
 import DashboardHome from './components/DashboardHome';
 import InventoryPage from './components/InventoryPage';
 import PurchaseOrdersPage from './components/PurchaseOrdersPage';
+import AnomalyAlertsPage from './components/AnomalyAlertsPage';
 import ReportVerification from './components/ReportVerification';
 import PublicVerifyPage from './components/PublicVerifyPage';
 import SampleTracker from './components/SampleTracker';
@@ -67,6 +68,7 @@ export default function App() {
             <Route index element={<DashboardHome />} />
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="purchase-orders" element={<PurchaseOrdersPage />} />
+            <Route path="anomalies" element={<AnomalyAlertsPage />} />
             <Route path="reports" element={<ReportVerification />} />
             <Route path="samples" element={<SampleTracker />} />
             <Route path="smart-forms" element={<SmartInputForm />} />

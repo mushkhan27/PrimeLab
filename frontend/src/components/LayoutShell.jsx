@@ -21,6 +21,11 @@ export default function LayoutShell() {
     { to: '/billing', label: 'Billing', badge: 'M2' }
   ];
 
+  // Module 3: Only Owner sees silent audit alerts in the sidebar
+  if (user?.role === 'Owner') {
+    navItems.push({ to: '/anomalies', label: 'Audit Alerts', badge: 'M3' });
+  }
+
   const roleColorMap = {
     Manager: 'pl-role-manager',
     Owner: 'pl-role-owner',
