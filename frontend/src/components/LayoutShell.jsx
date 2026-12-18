@@ -13,6 +13,10 @@ export default function LayoutShell() {
   const navItems = [
     { to: '/', label: 'Dashboard', exact: true, badge: null },
     { to: '/samples', label: 'Samples', badge: 'Live' },
+    { to: '/smart-forms', label: 'Smart Forms', badge: 'M2' },
+    { to: '/test-templates', label: 'Test Catalog', badge: 'Admin', roles: ['Manager', 'Owner'] },
+    { to: '/connect', label: 'PrimeLab Connect', badge: 'M3', roles: ['Patient', 'Technician', 'Manager', 'Owner'] },
+    { to: '/home-collection', label: 'Home Collection', badge: 'M3', roles: ['Patient', 'Technician', 'Manager', 'Owner'] },
     { to: '/inventory', label: 'Inventory', badge: 'M1' },
     { to: '/purchase-orders', label: 'Purchase Orders', badge: 'M2' },
     { to: '/reports', label: 'QR Reports', badge: 'M2' },
@@ -20,6 +24,10 @@ export default function LayoutShell() {
     { to: '/commission', label: 'Commissions', badge: null },
     { to: '/billing', label: 'Billing', badge: 'M2' }
   ];
+
+  const visibleNavItems = navItems.filter(
+    (item) => !item.roles || (user?.role && item.roles.includes(user.role))
+  );
 
   const roleColorMap = {
     Manager: 'pl-role-manager',
@@ -42,7 +50,7 @@ export default function LayoutShell() {
 
         <nav className="pl-nav">
           <div className="pl-nav-section">OPERATIONS</div>
-          {navItems.map((item) => (
+          {visibleNavItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

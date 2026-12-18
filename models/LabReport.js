@@ -62,6 +62,19 @@ const labReportSchema = new mongoose.Schema(
             type: String,
             required: true
         },
+        templateId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'TestTemplate',
+            default: null
+        },
+        templateVersion: {
+            type: Number,
+            default: 1
+        },
+        templateSnapshot: {
+            type: mongoose.Schema.Types.Mixed,
+            default: null
+        },
         status: {
             type: String,
             enum: ['Draft', 'Submitted'],

@@ -245,6 +245,51 @@
 .st-success {
     background: #d1fae5;
     color: #047857;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.st-generated-id {
+    font-family: var(--pl-mono, ui-monospace, monospace);
+    background: #ecfdf5;
+    border: 1px solid #6ee7b7;
+    padding: 4px 10px;
+    border-radius: 6px;
+    color: #065f46;
+}
+
+.st-auto-id-banner {
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    color: #0f766e;
+    padding: 10px 14px;
+    border-radius: 8px;
+    margin-bottom: 16px;
+    font-size: 13px;
+}
+
+.st-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.st-card-top h4 {
+    margin: 0;
+}
+
+.st-source-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #e0f2fe;
+    color: #0369a1;
 }
 
 @media (max-width: 750px) {

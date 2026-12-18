@@ -2,14 +2,17 @@ const express = require('express');
 const router = express.Router();
 
 const sampleController = require('../controllers/sampleController');
+const { verifyToken, requireRole } = require('../middleware/authMiddleware');
 
-// Create a new sample
-router.post('/', sampleController.createSample);
+const staffOnly = requireRole('Technician', 'Manager', 'Owner');
 
-// Get all samples
-router.get('/', sampleController.getAllSamples);
+// Create a new sample (staff only; Sample ID is auto-generated on server)
+router.post('/', verifyToken, staffOnly, sampleController.createSample);
 
-// Update sample status
-router.put('/:sampleId/status', sampleController.updateSampleStatus);
+// Get samples (authenticated; patients scoped to their own patientId)
+router.get('/', verifyToken, sampleController.getAllSamples);
+
+// Update sample status (staff only)
+router.put('/:sampleId/status', verifyToken, staffOnly, sampleController.updateSampleStatus);
 
 module.exports = router;

@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { io } from 'socket.io-client';
 import api from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import {
+    computeSafeCalculation,
+    getRangeIndicator,
+    getWarningMessage
+} from '../utils/safeCalculations';
 import './SmartInputForm.css';
 
-
+const BASE_URL = 'http://localhost:1631';
 const SMART_FORMS_API = '/smart-forms';
 const SAMPLES_API = '/samples';
 
@@ -13,74 +21,46 @@ const initialSampleInfo = {
     patientName: '',
     ageGender: '',
     doctorId: '',
-    assignedTechnician: 'Tech-A',
+    assignedTechnician: '',
     collectionDate: ''
 };
 
-function getRangeIndicator(field, rawValue) {
-    if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
-        return null;
-    }
-
-    if (field.inputType === 'radio') {
-        if (field.abnormalValues?.includes(rawValue)) {
-            return { label: rawValue, tone: 'alert' };
-        }
-        if (rawValue === 'Indeterminate') {
-            return { label: 'Indeterminate', tone: 'warn' };
-        }
-        return { label: 'Normal', tone: 'normal' };
-    }
-
-    if (field.inputType === 'number') {
-        const numericValue = Number(rawValue);
-        if (!Number.isFinite(numericValue)) {
-            return { label: 'Invalid', tone: 'alert' };
-        }
-        if (field.validMin !== undefined && numericValue < field.validMin) {
-            return { label: `Below min (${field.validMin})`, tone: 'alert' };
-        }
-        if (field.validMax !== undefined && numericValue > field.validMax) {
-            return { label: `Above max (${field.validMax})`, tone: 'alert' };
-        }
-        if (field.min !== undefined && numericValue < field.min) {
-            return { label: 'Low', tone: 'warn' };
-        }
-        if (field.max !== undefined && numericValue > field.max) {
-            return { label: 'High', tone: 'alert' };
-        }
-        return { label: 'Normal', tone: 'normal' };
-    }
-
-    return null;
-}
-
-function resolveMatchingTestType(schemas, rawTestType) {
-    if (!rawTestType || !schemas.length) {
+function resolveMatchingTestType(templates, rawTestType) {
+    if (!rawTestType || !templates.length) {
         return '';
     }
     const needle = String(rawTestType).trim().toLowerCase();
-    const match = schemas.find(
-        (schema) =>
-            schema.testType.toLowerCase() === needle ||
-            schema.testCode.toLowerCase() === needle ||
-            schema.aliases?.some((alias) => alias.toLowerCase() === needle)
+    const match = templates.find(
+        (tpl) =>
+            (tpl.testName || tpl.testType || '').toLowerCase() === needle ||
+            (tpl.testCode || '').toLowerCase() === needle ||
+            tpl.aliases?.some((alias) => alias.toLowerCase() === needle)
     );
-    return match ? match.testType : '';
+    return match ? match.testName || match.testType : '';
 }
 
 function SmartInputForm() {
-    const [schemas, setSchemas] = useState([]);
+    const { user, token } = useAuth();
+    const isStaff = ['Technician', 'Manager', 'Owner'].includes(user?.role);
+    const isAdmin = ['Manager', 'Owner'].includes(user?.role);
+
+    const [templates, setTemplates] = useState([]);
     const [samples, setSamples] = useState([]);
     const [reports, setReports] = useState([]);
 
-    const [activeTab, setActiveTab] = useState('entry'); // 'entry' | 'reports'
-    const [step, setStep] = useState(1); // 1: Sample & Test Select, 2: Dynamic Form, 3: Submitted View
+    const [activeTab, setActiveTab] = useState(isStaff ? 'entry' : 'reports');
+    const effectiveTab = isStaff ? activeTab : 'reports';
+    const [step, setStep] = useState(1);
 
-    const [sampleInfo, setSampleInfo] = useState(initialSampleInfo);
+    const [sampleInfo, setSampleInfo] = useState(() => ({
+        ...initialSampleInfo,
+        assignedTechnician: user?.name || 'Tech-A'
+    }));
     const [selectedTestType, setSelectedTestType] = useState('');
+    const [activeSnapshot, setActiveSnapshot] = useState(null);
     const [testSearch, setTestSearch] = useState('');
     const [formValues, setFormValues] = useState({});
+    const [manualOverrides, setManualOverrides] = useState({});
     const [remarks, setRemarks] = useState('');
 
     const [selectedSampleKey, setSelectedSampleKey] = useState('');
@@ -100,20 +80,55 @@ function SmartInputForm() {
 
         const fetchInitial = async () => {
             try {
-                const [schemasRes, reportsRes, samplesRes] = await Promise.all([
-                    api.get(`${SMART_FORMS_API}/schemas`),
+                const [templatesRes, reportsRes, samplesRes] = await Promise.all([
+                    api.get(`${SMART_FORMS_API}/templates?activeOnly=true`),
                     api.get(`${SMART_FORMS_API}/reports`),
                     api.get(SAMPLES_API).catch(() => ({ data: { data: [] } }))
                 ]);
 
                 if (active) {
-                    setSchemas(schemasRes.data.data || []);
+                    const loadedTemplates = templatesRes.data.data || [];
+                    const loadedSamples = samplesRes.data.data || [];
+                    setTemplates(loadedTemplates);
                     setReports(reportsRes.data.data || []);
-                    setSamples(samplesRes.data.data || []);
+                    setSamples(loadedSamples);
+
+                    const paramSampleId = new URLSearchParams(window.location.search).get('sampleId');
+                    if (paramSampleId) {
+                        const matchedSample = loadedSamples.find(
+                            (item) => item.sampleId === paramSampleId
+                        );
+                        if (matchedSample) {
+                            const matchedTestType = resolveMatchingTestType(
+                                loadedTemplates,
+                                matchedSample.testType
+                            );
+                            setSelectedSampleKey(matchedSample.sampleId);
+                            setSampleInfo((prev) => ({
+                                ...prev,
+                                reportId: '',
+                                sampleId: matchedSample.sampleId || '',
+                                patientId: matchedSample.patientId || '',
+                                patientName: matchedSample.patientName || '',
+                                doctorId: matchedSample.doctorId || '',
+                                assignedTechnician:
+                                    prev.assignedTechnician || user?.name || 'Tech-A',
+                                collectionDate: matchedSample.createdAt
+                                    ? new Date(matchedSample.createdAt).toLocaleDateString(
+                                          'en-GB',
+                                          { day: 'numeric', month: 'short', year: 'numeric' }
+                                      )
+                                    : ''
+                            }));
+                            if (matchedTestType) {
+                                setSelectedTestType(matchedTestType);
+                            }
+                        }
+                    }
                 }
             } catch {
                 if (active) {
-                    setError('Unable to load Smart Input Form schemas from server.');
+                    setError('Unable to load database test templates from server.');
                 }
             } finally {
                 if (active) {
@@ -124,40 +139,62 @@ function SmartInputForm() {
 
         fetchInitial();
 
+        const socket = io(BASE_URL, {
+            auth: { token: token || localStorage.getItem('primelab_token') || '' }
+        });
+
+        socket.on('labReportUpdated', async () => {
+            try {
+                const res = await api.get(`${SMART_FORMS_API}/reports`);
+                if (active) {
+                    setReports(res.data.data || []);
+                }
+            } catch {
+                // Keep existing list if silent refresh fails
+            }
+        });
+
         return () => {
             active = false;
+            socket.disconnect();
         };
-    }, []);
+    }, [token, user?.name]);
 
     const refreshReports = async () => {
         try {
             const response = await api.get(`${SMART_FORMS_API}/reports`);
             setReports(response.data.data || []);
         } catch {
-            // Keep existing list if silent refresh fails
+            // Keep existing list
         }
     };
 
-    const selectedSchema = useMemo(
-        () => schemas.find((schema) => schema.testType === selectedTestType) || null,
-        [schemas, selectedTestType]
-    );
-
-    const filteredSchemas = useMemo(() => {
-        const needle = testSearch.trim().toLowerCase();
-        if (!needle) {
-            return schemas;
+    const selectedTemplate = useMemo(() => {
+        if (activeSnapshot) {
+            return activeSnapshot;
         }
-        return schemas.filter(
-            (schema) =>
-                schema.testType.toLowerCase().includes(needle) ||
-                schema.testCode.toLowerCase().includes(needle) ||
-                schema.category.toLowerCase().includes(needle) ||
-                schema.aliases?.some((alias) => alias.toLowerCase().includes(needle))
+        return (
+            templates.find((tpl) => (tpl.testName || tpl.testType) === selectedTestType) || null
         );
-    }, [schemas, testSearch]);
+    }, [templates, selectedTestType, activeSnapshot]);
 
-    const selectableSamples = samples;
+    const activeFields = useMemo(() => {
+        if (!selectedTemplate) return [];
+        const list = selectedTemplate.parameters || selectedTemplate.fields || [];
+        return [...list].sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+    }, [selectedTemplate]);
+
+    const filteredTemplates = useMemo(() => {
+        const needle = testSearch.trim().toLowerCase();
+        if (!needle) return templates;
+        return templates.filter(
+            (tpl) =>
+                (tpl.testName || '').toLowerCase().includes(needle) ||
+                (tpl.testCode || '').toLowerCase().includes(needle) ||
+                (tpl.category || '').toLowerCase().includes(needle) ||
+                tpl.aliases?.some((alias) => alias.toLowerCase().includes(needle))
+        );
+    }, [templates, testSearch]);
 
     const filteredReports = useMemo(() => {
         const needle = reportSearch.trim().toLowerCase();
@@ -187,11 +224,47 @@ function SmartInputForm() {
         [reports]
     );
 
+    // Previous submitted report for the same patient + testType for clinical comparison
+    const previousReport = useMemo(() => {
+        const pid = sampleInfo.patientId.trim();
+        const tName = selectedTemplate?.testName || selectedTemplate?.testType;
+        if (!pid || !tName) return null;
+        return (
+            reports.find(
+                (r) =>
+                    r.status === 'Submitted' &&
+                    r.patientId === pid &&
+                    r.testType === tName &&
+                    r.reportId !== sampleInfo.reportId &&
+                    r.sampleId !== sampleInfo.sampleId.trim()
+            ) || null
+        );
+    }, [reports, sampleInfo.patientId, sampleInfo.reportId, sampleInfo.sampleId, selectedTemplate]);
+
+    // Required completion progress for Step 2
+    const completionStats = useMemo(() => {
+        const requiredFields = activeFields.filter((f) => f.required);
+        const filledRequired = requiredFields.filter((f) => {
+            const val = formValues[f.key];
+            return val !== undefined && val !== null && String(val).trim() !== '';
+        }).length;
+        const total = requiredFields.length || activeFields.length;
+        const filled = requiredFields.length
+            ? filledRequired
+            : activeFields.filter((f) => {
+                  const val = formValues[f.key];
+                  return val !== undefined && val !== null && String(val).trim() !== '';
+              }).length;
+        const pct = total > 0 ? Math.round((filled / total) * 100) : 100;
+        return { filled, total, pct };
+    }, [activeFields, formValues]);
+
     const handleTestTypeChange = (nextTestType) => {
         if (nextTestType !== selectedTestType) {
-            // Reset field values whenever test type changes so no stray values leak across forms
             setFormValues({});
+            setManualOverrides({});
             setRemarks('');
+            setActiveSnapshot(null);
         }
         setSelectedTestType(nextTestType);
         setError('');
@@ -202,19 +275,17 @@ function SmartInputForm() {
         setSelectedSampleKey(sampleId);
         setError('');
         setMessage('');
+        setActiveSnapshot(null);
 
-        if (!sampleId) {
-            return;
-        }
+        if (!sampleId) return;
 
         const sample = samples.find((item) => item.sampleId === sampleId);
-        if (!sample) {
-            return;
-        }
+        if (!sample) return;
 
         setFormValues({});
+        setManualOverrides({});
         setRemarks('');
-        const matchedTestType = resolveMatchingTestType(schemas, sample.testType);
+        const matchedTestType = resolveMatchingTestType(templates, sample.testType);
         setSampleInfo((prev) => ({
             ...prev,
             reportId: '',
@@ -222,6 +293,7 @@ function SmartInputForm() {
             patientId: sample.patientId || '',
             patientName: sample.patientName || '',
             doctorId: sample.doctorId || '',
+            assignedTechnician: prev.assignedTechnician || user?.name || 'Tech-A',
             collectionDate: sample.createdAt
                 ? new Date(sample.createdAt).toLocaleDateString('en-GB', {
                       day: 'numeric',
@@ -236,21 +308,7 @@ function SmartInputForm() {
         }
     };
 
-
-    useEffect(() => {
-        const sampleId = new URLSearchParams(
-            window.location.search
-        ).get('sampleId');
-
-        if (!sampleId || !samples.length || !schemas.length) {
-            return;
-        }
-
-        if (samples.some(item => item.sampleId === sampleId)) {
-            handleSampleSelect({ target: { value: sampleId } });
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [samples, schemas]);
+    // Query param prefill is handled during initial load above
 
     const handleSampleInfoChange = (event) => {
         const { name, value } = event.target;
@@ -261,10 +319,29 @@ function SmartInputForm() {
     };
 
     const handleFieldChange = (fieldKey, value) => {
-        setFormValues((prev) => ({
-            ...prev,
-            [fieldKey]: value
-        }));
+        const clickedParam = activeFields.find((f) => f.key === fieldKey);
+        if (clickedParam?.calculationId) {
+            setManualOverrides((prev) => ({ ...prev, [fieldKey]: true }));
+        }
+
+        setFormValues((prev) => {
+            const next = { ...prev, [fieldKey]: value };
+            // Recompute any calculated fields that haven't been manually overridden
+            activeFields.forEach((param) => {
+                if (
+                    param.calculationId &&
+                    param.key !== fieldKey &&
+                    !manualOverrides[param.key]
+                ) {
+                    const computed = computeSafeCalculation(param.calculationId, next);
+                    if (computed !== null) {
+                        next[param.key] = String(computed);
+                    }
+                }
+            });
+            return next;
+        });
+
         if (error) {
             setError('');
         }
@@ -284,15 +361,16 @@ function SmartInputForm() {
             return;
         }
 
-        if (!selectedSchema) {
-            setError('Please select a medical test type to load its specific input fields.');
+        if (!selectedTemplate) {
+            setError('Please select a medical test template from the database.');
             return;
         }
 
+        const tName = selectedTemplate.testName || selectedTemplate.testType;
         const existingReport = reports.find(
-            item =>
+            (item) =>
                 item.sampleId === sampleInfo.sampleId.trim() &&
-                item.testType === selectedSchema.testType &&
+                item.testType === tName &&
                 item.status === 'Submitted'
         );
 
@@ -301,11 +379,10 @@ function SmartInputForm() {
             return;
         }
 
-        // Check if a draft already exists for this sample + testType and pre-load it
         const existingDraft = reports.find(
             (item) =>
                 item.sampleId === sampleInfo.sampleId.trim() &&
-                item.testType === selectedSchema.testType &&
+                item.testType === tName &&
                 item.status === 'Draft'
         );
 
@@ -315,8 +392,14 @@ function SmartInputForm() {
                 reportId: existingDraft.reportId,
                 ageGender: prev.ageGender || existingDraft.ageGender || '',
                 assignedTechnician:
-                    prev.assignedTechnician || existingDraft.assignedTechnician || 'Tech-A'
+                    prev.assignedTechnician ||
+                    existingDraft.assignedTechnician ||
+                    user?.name ||
+                    'Tech-A'
             }));
+            if (existingDraft.templateSnapshot) {
+                setActiveSnapshot(existingDraft.templateSnapshot);
+            }
             setFormValues(existingDraft.results || {});
             setRemarks(existingDraft.remarks || '');
             setMessage(`Loaded saved draft (${existingDraft.reportId}).`);
@@ -326,12 +409,12 @@ function SmartInputForm() {
     };
 
     const validateBeforeSubmit = (targetStatus) => {
-        if (!selectedSchema) {
-            return 'No medical test schema selected.';
+        if (!selectedTemplate) {
+            return 'No medical test template selected.';
         }
 
         if (targetStatus === 'Submitted') {
-            for (const field of selectedSchema.fields) {
+            for (const field of activeFields) {
                 const value = formValues[field.key];
                 const isEmpty =
                     value === undefined || value === null || String(value).trim() === '';
@@ -341,7 +424,7 @@ function SmartInputForm() {
             }
         }
 
-        for (const field of selectedSchema.fields) {
+        for (const field of activeFields) {
             const value = formValues[field.key];
             if (value === undefined || value === null || String(value).trim() === '') {
                 continue;
@@ -351,11 +434,19 @@ function SmartInputForm() {
                 if (!Number.isFinite(numericValue)) {
                     return `${field.label} must be a valid number.`;
                 }
-                if (field.validMin !== undefined && numericValue < field.validMin) {
-                    return `${field.label} cannot be less than ${field.validMin}.`;
+                if (
+                    field.validMin !== null &&
+                    field.validMin !== undefined &&
+                    numericValue < field.validMin
+                ) {
+                    return `${field.label} cannot be less than valid limit ${field.validMin}.`;
                 }
-                if (field.validMax !== undefined && numericValue > field.validMax) {
-                    return `${field.label} cannot exceed ${field.validMax}.`;
+                if (
+                    field.validMax !== null &&
+                    field.validMax !== undefined &&
+                    numericValue > field.validMax
+                ) {
+                    return `${field.label} cannot exceed valid limit ${field.validMax}.`;
                 }
             }
         }
@@ -373,9 +464,8 @@ function SmartInputForm() {
             return;
         }
 
-        // Only send keys that belong to the active schema
         const cleanResults = {};
-        selectedSchema.fields.forEach((field) => {
+        activeFields.forEach((field) => {
             const value = formValues[field.key];
             if (value !== undefined && value !== null && String(value).trim() !== '') {
                 cleanResults[field.key] =
@@ -392,9 +482,10 @@ function SmartInputForm() {
                 patientName: sampleInfo.patientName.trim(),
                 ageGender: sampleInfo.ageGender.trim(),
                 doctorId: sampleInfo.doctorId || undefined,
-                assignedTechnician: sampleInfo.assignedTechnician.trim() || 'Tech-A',
+                assignedTechnician:
+                    sampleInfo.assignedTechnician.trim() || user?.name || 'Tech-A',
                 collectionDate: sampleInfo.collectionDate || undefined,
-                testType: selectedSchema.testType,
+                testType: selectedTemplate.testName || selectedTemplate.testType,
                 status: targetStatus,
                 results: cleanResults,
                 remarks: remarks.trim()
@@ -434,11 +525,13 @@ function SmartInputForm() {
             patientName: report.patientName,
             ageGender: report.ageGender || '',
             doctorId: report.doctorId || '',
-            assignedTechnician: report.assignedTechnician || 'Tech-A',
+            assignedTechnician: report.assignedTechnician || user?.name || 'Tech-A',
             collectionDate: report.collectionDate || ''
         });
+        setActiveSnapshot(report.templateSnapshot || null);
         setSelectedTestType(report.testType);
         setFormValues(report.results || {});
+        setManualOverrides({});
         setRemarks(report.remarks || '');
         setStep(2);
     };
@@ -468,11 +561,13 @@ function SmartInputForm() {
     };
 
     const handleResetForm = () => {
-        setSampleInfo(initialSampleInfo);
+        setSampleInfo({ ...initialSampleInfo, assignedTechnician: user?.name || 'Tech-A' });
         setSelectedSampleKey('');
         setSelectedTestType('');
+        setActiveSnapshot(null);
         setTestSearch('');
         setFormValues({});
+        setManualOverrides({});
         setRemarks('');
         setSubmittedReport(null);
         setError('');
@@ -492,15 +587,20 @@ function SmartInputForm() {
 
     const submittedSchema = useMemo(() => {
         if (!submittedReport) return null;
+        if (submittedReport.templateSnapshot) {
+            return submittedReport.templateSnapshot;
+        }
         return (
-            schemas.find((schema) => schema.testType === submittedReport.testType) || null
+            templates.find(
+                (tpl) => (tpl.testName || tpl.testType) === submittedReport.testType
+            ) || null
         );
-    }, [schemas, submittedReport]);
+    }, [templates, submittedReport]);
 
     if (loading) {
         return (
             <section className="smart-form-page">
-                <div className="sf-card">Loading Smart Input Forms...</div>
+                <div className="sf-card">Loading database-driven Smart Input Forms...</div>
             </section>
         );
     }
@@ -511,41 +611,50 @@ function SmartInputForm() {
                 <div>
                     <h1>Smart Input Forms</h1>
                     <p>
-                        Select a medical test to render only its required laboratory result
-                        fields and prevent entry errors.
+                        Database-driven laboratory result entry templates with reference validation,
+                        version snapshots, and draft recovery.
                     </p>
                 </div>
 
                 <div className="sf-tabs">
+                    {isStaff && (
+                        <button
+                            type="button"
+                            className={effectiveTab === 'entry' ? 'sf-tab active' : 'sf-tab'}
+                            onClick={() => setActiveTab('entry')}
+                        >
+                            Enter Results
+                        </button>
+                    )}
                     <button
                         type="button"
-                        className={activeTab === 'entry' ? 'sf-tab active' : 'sf-tab'}
-                        onClick={() => setActiveTab('entry')}
-                    >
-                        Enter Results
-                    </button>
-                    <button
-                        type="button"
-                        className={activeTab === 'reports' ? 'sf-tab active' : 'sf-tab'}
+                        className={effectiveTab === 'reports' ? 'sf-tab active' : 'sf-tab'}
                         onClick={() => {
                             setActiveTab('reports');
                             refreshReports();
                         }}
                     >
-                        Drafts & Reports ({draftCount + submittedCount})
+                        {isStaff
+                            ? `Drafts & Reports (${draftCount + submittedCount})`
+                            : `My Reports (${submittedCount})`}
                     </button>
+                    {isAdmin && (
+                        <Link to="/test-templates" className="sf-tab sf-tab-link">
+                            Manage Test Catalog
+                        </Link>
+                    )}
                 </div>
             </div>
 
             {error && <div className="sf-alert error">{error}</div>}
             {message && <div className="sf-alert success">{message}</div>}
 
-            {activeTab === 'entry' && step === 1 && (
+            {isStaff && effectiveTab === 'entry' && step === 1 && (
                 <form className="sf-card" onSubmit={handleContinueToForm}>
                     <div className="sf-step-header">
                         <div>
                             <h2>Enter Laboratory Results</h2>
-                            <p>Select a test to display its required input fields.</p>
+                            <p>Select a sample or test template stored in MongoDB.</p>
                         </div>
                         <span className="sf-step-badge">Step 1 of 2</span>
                     </div>
@@ -556,7 +665,6 @@ function SmartInputForm() {
                                 <label htmlFor="sf-sample-select">
                                     Quick-Fill from Sample Tracker (Optional)
                                 </label>
-
                             </div>
                             <select
                                 id="sf-sample-select"
@@ -566,7 +674,7 @@ function SmartInputForm() {
                                 <option value="">
                                     -- Choose a registered sample or type manually below --
                                 </option>
-                                {selectableSamples.map((sample) => (
+                                {samples.map((sample) => (
                                     <option key={sample._id} value={sample.sampleId}>
                                         {sample.sampleId} — {sample.patientName} (
                                         {sample.testType} · {sample.status})
@@ -583,7 +691,7 @@ function SmartInputForm() {
                                 Sample ID *
                                 <input
                                     name="sampleId"
-                                    placeholder="e.g. PL-1025"
+                                    placeholder="e.g. PL-20261218-0001"
                                     value={sampleInfo.sampleId}
                                     onChange={handleSampleInfoChange}
                                     required
@@ -632,59 +740,87 @@ function SmartInputForm() {
 
                     <div className="sf-section-box">
                         <div className="sf-test-select-head">
-                            <h3>Select Test Type *</h3>
+                            <h3>Select Test Template *</h3>
                             <input
                                 type="text"
                                 className="sf-search-input"
-                                placeholder="Search test name (e.g. Dengue, CBC)..."
+                                placeholder="Search test name or code..."
                                 value={testSearch}
                                 onChange={(e) => setTestSearch(e.target.value)}
                             />
                         </div>
 
-                        <select
-                            className="sf-select-main"
-                            value={selectedTestType}
-                            onChange={(e) => handleTestTypeChange(e.target.value)}
-                            required
-                        >
-                            <option value="">-- Select Medical Test Type --</option>
-                            {filteredSchemas.map((schema) => (
-                                <option key={schema.testCode} value={schema.testType}>
-                                    {schema.testType} ({schema.category} · {schema.fields.length}{' '}
-                                    fields)
-                                </option>
-                            ))}
-                        </select>
-
-                        <div className="sf-test-pills">
-                            {filteredSchemas.map((schema) => (
-                                <button
-                                    key={schema.testCode}
-                                    type="button"
-                                    className={
-                                        selectedTestType === schema.testType
-                                            ? 'sf-test-pill active'
-                                            : 'sf-test-pill'
-                                    }
-                                    onClick={() => handleTestTypeChange(schema.testType)}
+                        {templates.length === 0 ? (
+                            <div className="sf-alert warn">
+                                No active test templates found in MongoDB. Ask a Manager/Owner to
+                                seed or create templates in <strong>Test Catalog</strong>.
+                            </div>
+                        ) : (
+                            <>
+                                <select
+                                    className="sf-select-main"
+                                    value={selectedTestType}
+                                    onChange={(e) => handleTestTypeChange(e.target.value)}
+                                    required
                                 >
-                                    <span>{schema.testType}</span>
-                                    <small>{schema.fields.length} fields</small>
-                                </button>
-                            ))}
-                        </div>
+                                    <option value="">-- Select Medical Test Template --</option>
+                                    {filteredTemplates.map((tpl) => {
+                                        const name = tpl.testName || tpl.testType;
+                                        const count = (tpl.parameters || tpl.fields || []).length;
+                                        return (
+                                            <option key={tpl.testCode} value={name}>
+                                                {name} ({tpl.category} · v{tpl.version || 1} ·{' '}
+                                                {count} fields)
+                                            </option>
+                                        );
+                                    })}
+                                </select>
 
-                        {selectedSchema && (
+                                <div className="sf-test-pills">
+                                    {filteredTemplates.map((tpl) => {
+                                        const name = tpl.testName || tpl.testType;
+                                        const count = (tpl.parameters || tpl.fields || []).length;
+                                        return (
+                                            <button
+                                                key={tpl.testCode}
+                                                type="button"
+                                                className={
+                                                    selectedTestType === name
+                                                        ? 'sf-test-pill active'
+                                                        : 'sf-test-pill'
+                                                }
+                                                onClick={() => handleTestTypeChange(name)}
+                                            >
+                                                <span>{name}</span>
+                                                <small>
+                                                    {count} fields · v{tpl.version || 1}
+                                                </small>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </>
+                        )}
+
+                        {selectedTemplate && (
                             <div className="sf-schema-preview">
                                 <div>
-                                    <strong>{selectedSchema.testType}</strong> ·{' '}
-                                    <span>{selectedSchema.category}</span> ·{' '}
-                                    <span>Sample: {selectedSchema.sampleType}</span>
-                                    <p>{selectedSchema.description}</p>
+                                    <strong>
+                                        {selectedTemplate.testName || selectedTemplate.testType}
+                                    </strong>{' '}
+                                    · <span>{selectedTemplate.category}</span> ·{' '}
+                                    <span>Sample: {selectedTemplate.sampleType}</span> ·{' '}
+                                    <span>Template v{selectedTemplate.version || 1}</span>
+                                    <p>{selectedTemplate.description}</p>
+                                    {selectedTemplate.billingConfigured === false && (
+                                        <p className="sf-integration-note">
+                                            Note: Billing/commission pricing is not yet configured
+                                            for this test in <code>utils/testPrices.js</code>.
+                                        </p>
+                                    )}
                                 </div>
                                 <div className="sf-field-tags">
-                                    {selectedSchema.fields.map((field) => (
+                                    {activeFields.map((field) => (
                                         <span key={field.key} className="sf-field-tag">
                                             {field.label}
                                             {field.required ? ' *' : ''}
@@ -696,14 +832,22 @@ function SmartInputForm() {
                     </div>
 
                     <div className="sf-actions-right">
-                        <button type="submit" className="sf-btn-primary sf-btn-wide">
-                            Continue to {selectedSchema ? selectedSchema.testType : 'Form'} →
+                        <button
+                            type="submit"
+                            className="sf-btn-primary sf-btn-wide"
+                            disabled={!selectedTemplate}
+                        >
+                            Continue to{' '}
+                            {selectedTemplate
+                                ? selectedTemplate.testName || selectedTemplate.testType
+                                : 'Form'}{' '}
+                            →
                         </button>
                     </div>
                 </form>
             )}
 
-            {activeTab === 'entry' && step === 2 && selectedSchema && (
+            {isStaff && effectiveTab === 'entry' && step === 2 && selectedTemplate && (
                 <div className="sf-card">
                     <div className="sf-breadcrumb-row">
                         <button
@@ -717,18 +861,30 @@ function SmartInputForm() {
                             ← Back to Test Selection
                         </button>
                         <span className="sf-step-badge">
-                            Smart Input Forms &gt; {selectedSchema.testType}
+                            {selectedTemplate.testName || selectedTemplate.testType} · v
+                            {selectedTemplate.version || 1}
                         </span>
                     </div>
 
                     <div className="sf-step-header">
                         <div>
-                            <h2>{selectedSchema.testType} Results</h2>
-                            <p>{selectedSchema.description}</p>
+                            <h2>
+                                {selectedTemplate.testName || selectedTemplate.testType} Results
+                            </h2>
+                            <p>{selectedTemplate.description}</p>
                         </div>
-                        <span className="sf-pill-info">
-                            Showing {selectedSchema.fields.length} test-specific fields only
-                        </span>
+                        <div className="sf-progress-box">
+                            <span>
+                                Required completion: {completionStats.filled}/
+                                {completionStats.total} ({completionStats.pct}%)
+                            </span>
+                            <div className="sf-progress-track">
+                                <div
+                                    className="sf-progress-fill"
+                                    style={{ width: `${completionStats.pct}%` }}
+                                />
+                            </div>
+                        </div>
                     </div>
 
                     <div className="sf-summary-strip">
@@ -752,27 +908,49 @@ function SmartInputForm() {
                         )}
                         <div>
                             <span>Technician</span>
-                            <strong>{sampleInfo.assignedTechnician || 'Tech-A'}</strong>
+                            <strong>{sampleInfo.assignedTechnician || user?.name || 'Tech-A'}</strong>
                         </div>
                     </div>
 
+                    {previousReport && (
+                        <div className="sf-prev-compare">
+                            <strong>Previous Submitted Result ({previousReport.reportId}):</strong>{' '}
+                            {Object.entries(previousReport.results || {})
+                                .map(([k, v]) => `${k}: ${v}`)
+                                .join(' · ')}
+                        </div>
+                    )}
+
                     <div className="sf-dynamic-fields">
-                        {selectedSchema.fields.map((field) => {
+                        {activeFields.map((field) => {
                             const currentVal = formValues[field.key] ?? '';
                             const indicator = getRangeIndicator(field, currentVal);
+                            const warnMsg = getWarningMessage(field, currentVal);
+                            const prevVal = previousReport?.results?.[field.key];
 
                             return (
                                 <div className="sf-field-row" key={field.key}>
                                     <div className="sf-field-label-col">
                                         <label htmlFor={`field-${field.key}`}>
                                             {field.label}
-                                            {field.required && (
-                                                <span className="sf-req"> *</span>
-                                            )}
+                                            {field.required && <span className="sf-req"> *</span>}
                                         </label>
                                         {field.referenceText && (
                                             <small className="sf-ref">
                                                 Ref: {field.referenceText}
+                                            </small>
+                                        )}
+                                        {field.helpText && (
+                                            <small className="sf-help">{field.helpText}</small>
+                                        )}
+                                        {field.calculationId && (
+                                            <small className="sf-calc-tag">
+                                                Auto-calculated ({field.calculationId})
+                                            </small>
+                                        )}
+                                        {prevVal !== undefined && (
+                                            <small className="sf-prev-chip">
+                                                Prev: {prevVal} {field.unit || ''}
                                             </small>
                                         )}
                                     </div>
@@ -784,12 +962,20 @@ function SmartInputForm() {
                                                 role="radiogroup"
                                                 aria-label={field.label}
                                             >
-                                                {field.options.map((option) => {
+                                                {(field.options || []).map((option) => {
                                                     const isSelected = currentVal === option;
+                                                    const isAbnormalOpt =
+                                                        field.abnormalValues?.includes(option) ||
+                                                        (field.normalValues?.length > 0 &&
+                                                            !field.normalValues.includes(option) &&
+                                                            option !== 'Indeterminate');
+                                                    const isNormalOpt =
+                                                        field.normalValues?.includes(option) ||
+                                                        option === 'Negative';
                                                     const toneClass =
-                                                        isSelected && option === 'Positive'
+                                                        isSelected && isAbnormalOpt
                                                             ? 'positive'
-                                                            : isSelected && option === 'Negative'
+                                                            : isSelected && isNormalOpt
                                                               ? 'negative'
                                                               : isSelected
                                                                 ? 'neutral'
@@ -814,6 +1000,34 @@ function SmartInputForm() {
                                                     );
                                                 })}
                                             </div>
+                                        ) : field.inputType === 'select' ? (
+                                            <select
+                                                id={`field-${field.key}`}
+                                                className="sf-select-main"
+                                                style={{ marginBottom: 0 }}
+                                                value={currentVal}
+                                                onChange={(e) =>
+                                                    handleFieldChange(field.key, e.target.value)
+                                                }
+                                            >
+                                                <option value="">-- Select option --</option>
+                                                {(field.options || []).map((opt) => (
+                                                    <option key={opt} value={opt}>
+                                                        {opt}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : field.inputType === 'text' ? (
+                                            <input
+                                                id={`field-${field.key}`}
+                                                type="text"
+                                                className="sf-text-input"
+                                                placeholder={field.placeholder || ''}
+                                                value={currentVal}
+                                                onChange={(e) =>
+                                                    handleFieldChange(field.key, e.target.value)
+                                                }
+                                            />
                                         ) : (
                                             <div className="sf-number-wrap">
                                                 <input
@@ -830,12 +1044,11 @@ function SmartInputForm() {
                                                     }
                                                 />
                                                 {field.unit && (
-                                                    <span className="sf-unit">
-                                                        {field.unit}
-                                                    </span>
+                                                    <span className="sf-unit">{field.unit}</span>
                                                 )}
                                             </div>
                                         )}
+                                        {warnMsg && <div className="sf-warn-inline">{warnMsg}</div>}
                                     </div>
 
                                     <div className="sf-field-status-col">
@@ -882,14 +1095,14 @@ function SmartInputForm() {
                 </div>
             )}
 
-            {activeTab === 'entry' && step === 3 && submittedReport && (
+            {effectiveTab === 'entry' && step === 3 && submittedReport && (
                 <div className="sf-card sf-success-card">
                     <div className="sf-success-banner">
                         <div className="sf-check-circle">✓</div>
-                        <h2>Results Submitted Successfully!</h2>
+                        <h2>Laboratory Report Finalized</h2>
                         <p>
-                            The laboratory test results have been validated and saved in the
-                            system.
+                            Validated against template v{submittedReport.templateVersion || 1} and
+                            preserved with its reference range snapshot.
                         </p>
                     </div>
 
@@ -942,7 +1155,11 @@ function SmartInputForm() {
                             <tbody>
                                 {Object.entries(submittedReport.results || {}).map(
                                     ([key, value]) => {
-                                        const schemaField = submittedSchema?.fields.find(
+                                        const schemaFields =
+                                            submittedSchema?.parameters ||
+                                            submittedSchema?.fields ||
+                                            [];
+                                        const schemaField = schemaFields.find(
                                             (f) => f.key === key
                                         );
                                         const unit =
@@ -999,8 +1216,8 @@ function SmartInputForm() {
                                 onClick={() => setShowJsonPreview(!showJsonPreview)}
                             >
                                 {showJsonPreview
-                                    ? 'Hide Handoff JSON'
-                                    : 'View Teammate Handoff JSON'}
+                                    ? 'Hide Report JSON'
+                                    : 'View Structured Report JSON'}
                             </button>
                             <button
                                 type="button"
@@ -1028,18 +1245,20 @@ function SmartInputForm() {
                         >
                             View All Reports
                         </button>
-                        <button
-                            type="button"
-                            className="sf-btn-primary"
-                            onClick={handleResetForm}
-                        >
-                            + Enter Another Result
-                        </button>
+                        {isStaff && (
+                            <button
+                                type="button"
+                                className="sf-btn-primary"
+                                onClick={handleResetForm}
+                            >
+                                + Enter Another Result
+                            </button>
+                        )}
                     </div>
                 </div>
             )}
 
-            {activeTab === 'reports' && (
+            {effectiveTab === 'reports' && (
                 <div className="sf-card">
                     <div className="sf-toolbar">
                         <input
@@ -1048,24 +1267,28 @@ function SmartInputForm() {
                             value={reportSearch}
                             onChange={(e) => setReportSearch(e.target.value)}
                         />
-                        <select
-                            value={reportStatusFilter}
-                            onChange={(e) => setReportStatusFilter(e.target.value)}
-                        >
-                            <option value="All">All Statuses</option>
-                            <option value="Draft">Draft ({draftCount})</option>
-                            <option value="Submitted">Submitted ({submittedCount})</option>
-                        </select>
-                        <button
-                            type="button"
-                            className="sf-btn-primary"
-                            onClick={() => {
-                                handleResetForm();
-                                setActiveTab('entry');
-                            }}
-                        >
-                            + New Smart Form
-                        </button>
+                        {isStaff && (
+                            <select
+                                value={reportStatusFilter}
+                                onChange={(e) => setReportStatusFilter(e.target.value)}
+                            >
+                                <option value="All">All Statuses</option>
+                                <option value="Draft">Draft ({draftCount})</option>
+                                <option value="Submitted">Submitted ({submittedCount})</option>
+                            </select>
+                        )}
+                        {isStaff && (
+                            <button
+                                type="button"
+                                className="sf-btn-primary"
+                                onClick={() => {
+                                    handleResetForm();
+                                    setActiveTab('entry');
+                                }}
+                            >
+                                + New Smart Form
+                            </button>
+                        )}
                     </div>
 
                     {filteredReports.length === 0 ? (
@@ -1082,6 +1305,11 @@ function SmartInputForm() {
                                             >
                                                 {report.status}
                                             </span>
+                                            {report.templateVersion && (
+                                                <span className="sf-ver-chip">
+                                                    v{report.templateVersion}
+                                                </span>
+                                            )}
                                             {report.abnormalFlags?.length > 0 && (
                                                 <span className="sf-indicator alert">
                                                     {report.abnormalFlags.length} Flagged
@@ -1096,7 +1324,7 @@ function SmartInputForm() {
                                     </div>
 
                                     <div className="sf-report-actions">
-                                        {report.status === 'Draft' ? (
+                                        {report.status === 'Draft' && isStaff ? (
                                             <>
                                                 <button
                                                     type="button"

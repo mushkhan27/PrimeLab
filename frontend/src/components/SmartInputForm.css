@@ -723,6 +723,112 @@
     padding: 28px 0;
 }
 
+.sf-tab-link {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+}
+
+.sf-alert.warn {
+    background: #fffbeb;
+    color: #92400e;
+    border: 1px solid #fde68a;
+}
+
+.sf-integration-note {
+    margin-top: 8px !important;
+    color: #b45309 !important;
+    font-size: 12px;
+}
+
+.sf-progress-box {
+    min-width: 220px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #0f766e;
+}
+
+.sf-progress-track {
+    margin-top: 6px;
+    height: 7px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.sf-progress-fill {
+    height: 100%;
+    background: #0f766e;
+    transition: width 0.2s ease;
+}
+
+.sf-prev-compare {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 13px;
+    color: #334155;
+    margin-bottom: 16px;
+}
+
+.sf-help {
+    display: block;
+    color: #475569;
+    font-size: 12px;
+    margin-top: 2px;
+}
+
+.sf-calc-tag {
+    display: inline-block;
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #0f766e;
+    background: #f0fdfa;
+    padding: 2px 7px;
+    border-radius: 6px;
+}
+
+.sf-prev-chip {
+    display: inline-block;
+    margin-top: 4px;
+    margin-left: 4px;
+    font-size: 11px;
+    color: #475569;
+    background: #f1f5f9;
+    padding: 2px 7px;
+    border-radius: 6px;
+}
+
+.sf-text-input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+    font-size: 14px;
+}
+
+.sf-warn-inline {
+    margin-top: 6px;
+    font-size: 12px;
+    color: #b45309;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-radius: 6px;
+    padding: 5px 9px;
+}
+
+.sf-ver-chip {
+    font-family: var(--pl-mono, ui-monospace, monospace);
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #334155;
+}
+
 @media (max-width: 750px) {
     .smart-form-page {
         padding: 14px;

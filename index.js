@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const http = require('http');
 const { Server } = require('socket.io');
+const { registerSocketHandlers } = require('./socket/registerSocketHandlers');
 
 const app = express();
 const server = http.createServer(app);
@@ -40,13 +41,11 @@ app.use('/api', require('./routes/billRoutes'));
 app.use('/api/graphs', require('./routes/graphRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
 
-io.on('connection', (socket) => {
-    console.log("Socket connected:", socket.id);
+// Module 3 - PrimeLab Connect & Home Blood Collection (Moumita)
+app.use('/api/connect', require('./routes/chatRoutes'));
+app.use('/api/home-collection', require('./routes/homeCollectionRoutes'));
 
-    socket.on('disconnect', () => {
-        console.log("Socket disconnected:", socket.id);
-    });
-});
+registerSocketHandlers(io);
 
 // Connect to MongoDB database
 mongoose.connect(process.env.MONGO_URI)

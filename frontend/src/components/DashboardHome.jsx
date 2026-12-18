@@ -110,6 +110,32 @@ export default function DashboardHome() {
           <p>Track specimen movement across Collected, Processing, and Completed stages over Socket.io.</p>
         </Link>
 
+        <Link to="/smart-forms" className="pl-module-card">
+          <div className="pl-module-tag">Member 2 &bull; Module 2</div>
+          <h3>Smart Input Forms</h3>
+          <p>Database-driven laboratory result entry templates with validation and version snapshots.</p>
+        </Link>
+
+        <Link to="/connect" className="pl-module-card">
+          <div className="pl-module-tag">Member 2 &bull; Module 3</div>
+          <h3>PrimeLab Connect</h3>
+          <p>Real-time two-way patient and laboratory support messaging with unread tracking and quick replies.</p>
+        </Link>
+
+        <Link to="/home-collection" className="pl-module-card">
+          <div className="pl-module-tag">Member 2 &bull; Module 3</div>
+          <h3>Home Blood Collection &amp; Maps</h3>
+          <p>Book home phlebotomy visits, plan Google Maps driving routes, and register collected samples.</p>
+        </Link>
+
+        {canVerifyRestock && (
+          <Link to="/test-templates" className="pl-module-card">
+            <div className="pl-module-tag">Member 2 &bull; Admin Catalog</div>
+            <h3>Laboratory Test Catalog</h3>
+            <p>Create and version database-driven Smart Input Form templates without editing source code.</p>
+          </Link>
+        )}
+
         <Link to="/graphs" className="pl-module-card">
           <div className="pl-module-tag">Member 1 &bull; Analytics</div>
           <h3>Patient Health Trend Graphs</h3>
