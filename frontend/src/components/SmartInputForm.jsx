@@ -65,7 +65,6 @@ function SmartInputForm() {
 
     const [selectedSampleKey, setSelectedSampleKey] = useState('');
     const [submittedReport, setSubmittedReport] = useState(null);
-    const [showJsonPreview, setShowJsonPreview] = useState(false);
 
     const [reportSearch, setReportSearch] = useState('');
     const [reportStatusFilter, setReportStatusFilter] = useState('All');
@@ -501,7 +500,6 @@ function SmartInputForm() {
                 setMessage(`Draft saved (${saved.reportId}). You can continue anytime.`);
             } else {
                 setSubmittedReport(saved);
-                setShowJsonPreview(false);
                 setStep(3);
                 setMessage(response.data.message);
             }
@@ -540,7 +538,6 @@ function SmartInputForm() {
         setError('');
         setMessage('');
         setSubmittedReport(report);
-        setShowJsonPreview(false);
         setActiveTab('entry');
         setStep(3);
     };
@@ -575,15 +572,6 @@ function SmartInputForm() {
         setStep(1);
     };
 
-    const handleCopyJson = async () => {
-        if (!submittedReport) return;
-        try {
-            await navigator.clipboard.writeText(JSON.stringify(submittedReport, null, 2));
-            setMessage('Report JSON copied to clipboard.');
-        } catch {
-            setError('Clipboard copy failed.');
-        }
-    };
 
     const submittedSchema = useMemo(() => {
         if (!submittedReport) return null;
@@ -1208,31 +1196,6 @@ function SmartInputForm() {
                         )}
                     </div>
 
-                    <div className="sf-json-box">
-                        <div className="sf-json-actions">
-                            <button
-                                type="button"
-                                className="sf-btn-link"
-                                onClick={() => setShowJsonPreview(!showJsonPreview)}
-                            >
-                                {showJsonPreview
-                                    ? 'Hide Report JSON'
-                                    : 'View Structured Report JSON'}
-                            </button>
-                            <button
-                                type="button"
-                                className="sf-btn-link"
-                                onClick={handleCopyJson}
-                            >
-                                Copy JSON
-                            </button>
-                        </div>
-                        {showJsonPreview && (
-                            <pre className="sf-json-pre">
-                                {JSON.stringify(submittedReport, null, 2)}
-                            </pre>
-                        )}
-                    </div>
 
                     <div className="sf-form-footer">
                         <button
