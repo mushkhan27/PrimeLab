@@ -3,6 +3,8 @@ const Bill = require('../models/Bill');
 const DiscountCode = require('../models/DiscountCode');
 const Sample = require('../models/Sample'); // Moumita's model. We only READ from it.
 const { getTestPrice } = require('../utils/testPrices');
+const { logAudit, actorFrom } = require('../utils/audit');         // Module 3: audit trail
+const { checkDiscount, checkCancels } = require('../utils/alerts'); // Module 3: security alerts
 
 // How a patient can pay.
 const PAYMENT_METHODS = ['Cash', 'Card', 'Mobile Banking'];
@@ -130,6 +132,7 @@ async function seedDiscounts(req, res) {
 
         const discounts = await DiscountCode.find().sort({ code: 1 });
         const message = added > 0 ? added + ' sample discount code(s) added.' : 'Sample discount codes already exist.';
+        await logAudit({ req, action: 'discount.seeded', targetType: 'DiscountCode', summary: 'Sample discount codes were loaded.' });
         return sendResponse(res, 200, true, message, { discounts });
     } catch (error) {
         return sendResponse(res, 500, false, error.message);
@@ -168,6 +171,14 @@ async function createDiscount(req, res) {
             maxUses: body.maxUses ? Number(body.maxUses) : null,
             expiresAt: body.expiresAt ? body.expiresAt : null
         });
+        await logAudit({
+            req,
+            action: 'discount.created',
+            targetType: 'DiscountCode',
+            targetId: discount.code,
+            summary: 'Discount code ' + discount.code + ' was added (' + discount.discountValue + (discount.discountType === 'percent' ? '%' : ' taka') + ' off).',
+            details: { discountType: discount.discountType, discountValue: discount.discountValue }
+        });
         return sendResponse(res, 201, true, 'Discount code added.', { discount });
     } catch (error) {
         if (error.name === 'ValidationError') {
@@ -198,6 +209,14 @@ async function updateDiscount(req, res) {
         });
 
         await discount.save(); // save() also checks the rules in the model
+        await logAudit({
+            req,
+            action: 'discount.updated',
+            targetType: 'DiscountCode',
+            targetId: discount.code,
+            summary: 'Discount code ' + discount.code + ' was changed (' + (discount.isActive ? 'on' : 'off') + ').',
+            details: { isActive: discount.isActive }
+        });
         return sendResponse(res, 200, true, 'Discount code updated.', { discount });
     } catch (error) {
         if (error.name === 'ValidationError') {
@@ -347,6 +366,15 @@ async function createBill(req, res) {
         }
 
         await countCodeUse(discountCode);
+        await logAudit({
+            req,
+            action: 'bill.created',
+            targetType: 'Bill',
+            targetId: bill.billNumber,
+            summary: 'Bill ' + bill.billNumber + ' made for ' + bill.patientName + ' (৳' + bill.totalAmount.toFixed(2) + ').',
+            details: { totalAmount: bill.totalAmount, discountCode: bill.discountCode, tests: bill.items.length }
+        });
+        await checkDiscount(bill, actorFrom(req));
         return sendResponse(res, 201, true, 'Bill created.', { bill, skipped });
     } catch (error) {
         return sendResponse(res, 500, false, error.message);
@@ -429,6 +457,15 @@ async function applyDiscount(req, res) {
         await countCodeUse(bill.discountCode);
         await releaseCodeUse(oldCode);
 
+        await logAudit({
+            req,
+            action: 'bill.discount_applied',
+            targetType: 'Bill',
+            targetId: bill.billNumber,
+            summary: 'Code ' + bill.discountCode + ' (-৳' + bill.discountAmount.toFixed(2) + ') applied to bill ' + bill.billNumber + '.',
+            details: { discountCode: bill.discountCode, discountAmount: bill.discountAmount, oldCode }
+        });
+        await checkDiscount(bill, actorFrom(req));
         return sendResponse(res, 200, true, 'Discount applied.', { bill });
     } catch (error) {
         return sendResponse(res, 500, false, error.message);
@@ -458,6 +495,14 @@ async function removeDiscount(req, res) {
         await bill.save();
 
         await releaseCodeUse(oldCode);
+        await logAudit({
+            req,
+            action: 'bill.discount_removed',
+            targetType: 'Bill',
+            targetId: bill.billNumber,
+            summary: 'Code ' + oldCode + ' was removed from bill ' + bill.billNumber + '.',
+            details: { discountCode: oldCode }
+        });
         return sendResponse(res, 200, true, 'Discount removed.', { bill });
     } catch (error) {
         return sendResponse(res, 500, false, error.message);
@@ -473,11 +518,14 @@ async function payBill(req, res) {
         }
         const bill = found.bill;
 
-        if (bill.status === 'Paid') {
+        if (bill.status === 'Paid' || bill.status === 'Refunded') {
             return sendResponse(res, 409, false, 'This bill is already paid.');
         }
         if (bill.status === 'Cancelled') {
             return sendResponse(res, 409, false, 'A cancelled bill cannot be paid.');
+        }
+        if (bill.status === 'OnHold') {
+            return sendResponse(res, 409, false, 'An online payment for this bill is on hold. A manager must approve or reject it first.');
         }
 
         const paymentMethod = (req.body || {}).paymentMethod || 'Cash';
@@ -485,12 +533,35 @@ async function payBill(req, res) {
             return sendResponse(res, 400, false, 'paymentMethod must be one of: ' + PAYMENT_METHODS.join(', ') + '.');
         }
 
-        bill.status = 'Paid';
-        bill.paidAt = new Date();
-        bill.paymentMethod = paymentMethod;
-        await bill.save();
+        // One database step ("only if still Unpaid"), so an online payment that arrives at the
+        // same moment cannot pay the same bill twice.
+        const paid = await Bill.findOneAndUpdate(
+            { _id: bill._id, status: 'Unpaid' },
+            { $set: { status: 'Paid', paidAt: new Date(), paymentMethod } },
+            { returnDocument: 'after' }
+        );
+        if (!paid) {
+            return sendResponse(res, 409, false, 'This bill was changed by someone else. Please open it again.');
+        }
 
-        return sendResponse(res, 200, true, 'Bill marked as paid.', { bill });
+        await logAudit({
+            req,
+            action: 'bill.paid',
+            targetType: 'Bill',
+            targetId: paid.billNumber,
+            summary: 'Bill ' + paid.billNumber + ' marked as paid by ' + paymentMethod + ' (৳' + paid.totalAmount.toFixed(2) + ').',
+            details: { paymentMethod, totalAmount: paid.totalAmount }
+        });
+        try {
+            const io = req.app.get('io');
+            if (io) {
+                io.emit('billing:paid', { billNumber: paid.billNumber, amount: paid.totalAmount, method: paymentMethod });
+            }
+        } catch (error) {
+            // A missing live update must never stop a payment.
+        }
+
+        return sendResponse(res, 200, true, 'Bill marked as paid.', { bill: paid });
     } catch (error) {
         return sendResponse(res, 500, false, error.message);
     }
@@ -506,17 +577,29 @@ async function cancelBill(req, res) {
         }
         const bill = found.bill;
 
-        if (bill.status === 'Paid') {
-            return sendResponse(res, 409, false, 'A paid bill cannot be cancelled.');
+        if (bill.status === 'Paid' || bill.status === 'Refunded') {
+            return sendResponse(res, 409, false, 'A paid bill cannot be cancelled. Refund it instead.');
         }
         if (bill.status === 'Cancelled') {
             return sendResponse(res, 409, false, 'This bill is already cancelled.');
+        }
+        if (bill.status === 'OnHold') {
+            return sendResponse(res, 409, false, 'An online payment for this bill is on hold. Approve or reject it first.');
         }
 
         bill.status = 'Cancelled';
         await bill.save();
 
         await releaseCodeUse(bill.discountCode);
+        await logAudit({
+            req,
+            action: 'bill.cancelled',
+            targetType: 'Bill',
+            targetId: bill.billNumber,
+            summary: 'Bill ' + bill.billNumber + ' was cancelled.',
+            details: { totalAmount: bill.totalAmount }
+        });
+        await checkCancels(actorFrom(req));
         return sendResponse(res, 200, true, 'Bill cancelled.', { bill });
     } catch (error) {
         return sendResponse(res, 500, false, error.message);
@@ -535,5 +618,6 @@ module.exports = {
     applyDiscount,
     removeDiscount,
     payBill,
-    cancelBill
+    cancelBill,
+    releaseCodeUse // also used by the payment code (Module 3)
 };
