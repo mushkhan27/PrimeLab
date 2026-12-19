@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-
 import { useEffect, useState } from 'react';
 import api from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { io } from 'socket.io-client';
 import './SampleTracker.css';
 
@@ -10,27 +10,20 @@ const API = '/samples';
 
 const statuses = ['Collected', 'Processing', 'Completed'];
 
-const testTypes = [
-    'Blood Sugar',
-    'CBC',
-    'Lipid Profile',
-    'HbA1c',
-    'Dengue',
-    'Thyroid Panel'
-];
-
 const initialForm = {
-    sampleId: '',
     patientId: '',
     patientName: '',
-    testType: 'CBC',
+    testType: '',
     doctorId: ''
 };
 
 function SampleTracker() {
+    const { user, token } = useAuth();
+    const isStaff = ['Technician', 'Manager', 'Owner'].includes(user?.role);
 
     const [samples, setSamples] = useState([]);
     const [doctors, setDoctors] = useState([]);
+    const [testTemplates, setTestTemplates] = useState([]);
     const [connected, setConnected] = useState(false);
 
     const [search, setSearch] = useState('');
@@ -41,9 +34,10 @@ function SampleTracker() {
 
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
+    const [lastGeneratedId, setLastGeneratedId] = useState('');
     const [busy, setBusy] = useState(false);
 
-    // Load samples and connect Socket.io
+    // Load samples, active test templates from MongoDB, and connect authenticated Socket.io
     useEffect(() => {
 
         let active = true;
@@ -53,7 +47,7 @@ function SampleTracker() {
                 const response = await api.get(API);
 
                 if (active) {
-                    setSamples(response.data.data);
+                    setSamples(response.data.data || []);
                 }
             } catch {
                 if (active) {
@@ -64,12 +58,10 @@ function SampleTracker() {
 
         const fetchDoctors = async () => {
             try {
-                const response = await api.get(
-                    '/doctors'
-                );
+                const response = await api.get('/doctors');
 
                 if (active) {
-                    setDoctors(response.data.data.doctors);
+                    setDoctors(response.data.data?.doctors || []);
                 }
             } catch {
                 if (active) {
@@ -78,7 +70,26 @@ function SampleTracker() {
             }
         };
 
-        const socket = io(BASE_URL);
+        const fetchActiveTests = async () => {
+            try {
+                const response = await api.get('/smart-forms/templates?activeOnly=true');
+                if (active) {
+                    const list = response.data.data || [];
+                    setTestTemplates(list);
+                    if (list.length > 0) {
+                        setForm(prev => (prev.testType ? prev : { ...prev, testType: list[0].testName }));
+                    }
+                }
+            } catch {
+                if (active) {
+                    setError('Unable to load active test templates from database.');
+                }
+            }
+        };
+
+        const socket = io(BASE_URL, {
+            auth: { token: token || localStorage.getItem('primelab_token') || '' }
+        });
 
         socket.on('connect', () => {
             setConnected(true);
@@ -94,13 +105,14 @@ function SampleTracker() {
 
         fetchSamples();
         fetchDoctors();
+        fetchActiveTests();
 
         return () => {
             active = false;
             socket.disconnect();
         };
 
-    }, []);
+    }, [token]);
 
     // Update form values
     const handleChange = (event) => {
@@ -113,17 +125,18 @@ function SampleTracker() {
         }));
     };
 
-    // Create a new sample
+    // Create a new sample (Sample ID is generated automatically on the backend)
     const createSample = async (event) => {
 
         event.preventDefault();
 
         setError('');
         setMessage('');
+        setLastGeneratedId('');
 
-        if (!form.sampleId.trim() ||
-            !form.patientId.trim() ||
+        if (!form.patientId.trim() ||
             !form.patientName.trim() ||
+            !form.testType ||
             !form.doctorId) {
 
             setError('Please complete all required fields.');
@@ -134,26 +147,28 @@ function SampleTracker() {
 
         try {
 
-            const sampleId = form.sampleId.trim();
-
             const response = await api.post(API, {
-                ...form,
-                sampleId: sampleId,
                 patientId: form.patientId.trim(),
-                patientName: form.patientName.trim()
+                patientName: form.patientName.trim(),
+                testType: form.testType,
+                doctorId: form.doctorId
             });
 
             const newSample = response.data.data;
 
             setSamples(previous => [
+                newSample,
                 ...previous.filter(
                     sample => sample.sampleId !== newSample.sampleId
-                ),
-                newSample
+                )
             ]);
 
-            setMessage('Sample registered successfully.');
-            setForm(initialForm);
+            setLastGeneratedId(newSample.sampleId);
+            setMessage(`Sample registered successfully. Generated Sample ID: ${newSample.sampleId}`);
+            setForm({
+                ...initialForm,
+                testType: testTemplates[0]?.testName || ''
+            });
             setShowForm(false);
             setSearch('');
             setStatusFilter('All');
@@ -264,7 +279,12 @@ function SampleTracker() {
             )}
 
             {message && (
-                <p className="st-success">{message}</p>
+                <div className="st-success">
+                    <span>{message}</span>
+                    {lastGeneratedId && (
+                        <strong className="st-generated-id">{lastGeneratedId}</strong>
+                    )}
+                </div>
             )}
 
             {/* Summary cards */}
@@ -318,18 +338,20 @@ function SampleTracker() {
 
                 </select>
 
-                <button
-                    className="st-primary"
-                    onClick={() => setShowForm(!showForm)}
-                >
-                    {showForm ? 'Close Form' : '+ Add Sample'}
-                </button>
+                {isStaff && (
+                    <button
+                        className="st-primary"
+                        onClick={() => setShowForm(!showForm)}
+                    >
+                        {showForm ? 'Close Form' : '+ Add Sample'}
+                    </button>
+                )}
 
             </div>
 
             {/* Sample registration form */}
 
-            {showForm && (
+            {isStaff && showForm && (
 
                 <form
                     className="st-form"
@@ -338,18 +360,12 @@ function SampleTracker() {
 
                     <h2>Register New Sample</h2>
 
-                    <div className="st-form-grid">
+                    <div className="st-auto-id-banner">
+                        <strong>Automatic Sample ID:</strong> A unique sequential identifier (format{' '}
+                        <code>PL-YYYYMMDD-0001</code>) will be assigned automatically upon registration.
+                    </div>
 
-                        <label>
-                            Sample ID
-                            <input
-                                name="sampleId"
-                                placeholder="Example: PL-1003"
-                                value={form.sampleId}
-                                onChange={handleChange}
-                                required
-                            />
-                        </label>
+                    <div className="st-form-grid">
 
                         <label>
                             Patient ID
@@ -381,9 +397,12 @@ function SampleTracker() {
                                 onChange={handleChange}
                                 required
                             >
-                                {testTypes.map(test => (
-                                    <option key={test} value={test}>
-                                        {test}
+                                {testTemplates.length === 0 && (
+                                    <option value="">No active test templates found in database</option>
+                                )}
+                                {testTemplates.map(tpl => (
+                                    <option key={tpl.testCode} value={tpl.testName}>
+                                        {tpl.testName} ({tpl.category})
                                     </option>
                                 ))}
                             </select>
@@ -417,9 +436,9 @@ function SampleTracker() {
                     <button
                         type="submit"
                         className="st-primary"
-                        disabled={busy || doctors.length === 0}
+                        disabled={busy || doctors.length === 0 || testTemplates.length === 0}
                     >
-                        {busy ? 'Saving...' : 'Create Sample'}
+                        {busy ? 'Registering...' : 'Register Sample'}
                     </button>
 
                 </form>
@@ -455,7 +474,12 @@ function SampleTracker() {
                                     key={sample._id}
                                 >
 
-                                    <h4>{sample.sampleId}</h4>
+                                    <div className="st-card-top">
+                                        <h4>{sample.sampleId}</h4>
+                                        {sample.source === 'HomeCollection' && (
+                                            <span className="st-source-tag">Home</span>
+                                        )}
+                                    </div>
 
                                     <p>{sample.patientName}</p>
 
@@ -469,7 +493,7 @@ function SampleTracker() {
         )?.doctorName || 'Not available'}
     </p>
 
-                                    {status === 'Collected' && (
+                                    {isStaff && status === 'Collected' && (
                                         <button
                                             className="st-processing-btn"
                                             disabled={busy}
@@ -485,7 +509,7 @@ function SampleTracker() {
                                     )}
 
 
-                                    {status === 'Processing' && (
+                                    {isStaff && status === 'Processing' && (
                                         <Link
                                             to={`/smart-forms?sampleId=${encodeURIComponent(sample.sampleId)}`}
                                             className="st-primary"
@@ -501,7 +525,7 @@ function SampleTracker() {
                                         </Link>
                                     )}
 
-                                    {status === 'Processing' && (
+                                    {isStaff && status === 'Processing' && (
                                         <button
                                             className="st-complete-btn"
                                             disabled={busy}

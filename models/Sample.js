@@ -34,8 +34,22 @@ const sampleSchema = new mongoose.Schema({
         type: String,
         enum: ['Collected', 'Processing', 'Completed'],
         default: 'Collected'
+    },
+
+    source: {
+        type: String,
+        enum: ['Lab', 'HomeCollection'],
+        default: 'Lab'
+    },
+
+    homeCollectionBookingId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'HomeCollectionBooking',
+        default: null
     }
 
 }, { timestamps: true });
+
+sampleSchema.index({ patientId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Sample', sampleSchema);

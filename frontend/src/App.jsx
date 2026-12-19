@@ -17,6 +17,9 @@ import PayPage from './components/PayPage';
 import PaymentResult from './components/PaymentResult';
 import Graphs from './components/Graphs';
 import SmartInputForm from './components/SmartInputForm';
+import TestTemplateManager from './components/TestTemplateManager';
+import PrimeLabConnect from './components/PrimeLabConnect';
+import HomeCollectionPage from './components/HomeCollectionPage';
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -40,6 +43,14 @@ function PublicOnlyRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return null;
   if (user) return <Navigate to="/" replace />;
+  return children;
+}
+
+function RoleRoute({ allowedRoles, children }) {
+  const { user } = useAuth();
+  if (!user || !allowedRoles.includes(user.role)) {
+    return <Navigate to="/" replace />;
+  }
   return children;
 }
 
@@ -80,6 +91,16 @@ export default function App() {
             <Route path="reports" element={<ReportVerification />} />
             <Route path="samples" element={<SampleTracker />} />
             <Route path="smart-forms" element={<SmartInputForm />} />
+            <Route
+              path="test-templates"
+              element={
+                <RoleRoute allowedRoles={['Manager', 'Owner']}>
+                  <TestTemplateManager />
+                </RoleRoute>
+              }
+            />
+            <Route path="connect" element={<PrimeLabConnect />} />
+            <Route path="home-collection" element={<HomeCollectionPage />} />
             <Route path="commission" element={<DoctorCommissions />} />
             <Route path="billing" element={<Billing />} />
             <Route path="revenue" element={<Revenue />} />

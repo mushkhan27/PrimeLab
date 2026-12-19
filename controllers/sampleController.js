@@ -1,5 +1,7 @@
 
 const Sample = require('../models/Sample');
+const { createSampleRecord } = require('../services/sampleService');
+const { isStaffRole } = require('../socket/socketAuth');
 
 // Send commission information to Argha's API
 async function logDoctorCommission(sample) {
@@ -48,39 +50,43 @@ async function logDoctorCommission(sample) {
 }
 
 
-// Create a new sample
+// Create a new sample (Sample ID is always auto-generated on the backend)
 exports.createSample = async (req, res) => {
     try {
+        const body = req.body || {};
+
+        if (body.sampleId !== undefined && String(body.sampleId).trim() !== '') {
+            return res.status(400).json({
+                success: false,
+                message: 'Sample IDs are generated automatically by the server and cannot be supplied manually.'
+            });
+        }
+
         const {
-            sampleId,
             patientId,
             patientName,
             testType,
             doctorId
-        } = req.body;
+        } = body;
 
-        const sample = await Sample.create({
-            sampleId,
+        const sample = await createSampleRecord({
             patientId,
             patientName,
             testType,
-            doctorId
-        });
-
-        // Real-time notification
-        req.app.get('io').emit('sampleCreated', {
-            sampleId: sample.sampleId,
-            status: sample.status
+            doctorId,
+            source: 'Lab',
+            io: req.app.get('io')
         });
 
         res.status(201).json({
             success: true,
-            message: "Sample created successfully",
+            message: `Sample registered successfully with ID ${sample.sampleId}.`,
             data: sample
         });
 
     } catch (error) {
-        res.status(400).json({
+        const statusCode = error.statusCode || 400;
+        res.status(statusCode).json({
             success: false,
             message: error.message
         });
@@ -88,10 +94,19 @@ exports.createSample = async (req, res) => {
 };
 
 
-// Get all samples
+// Get samples (staff sees all samples; patients only see their own patientId records)
 exports.getAllSamples = async (req, res) => {
     try {
-        const samples = await Sample.find();
+        const filter = {};
+        if (req.user && !isStaffRole(req.user.role)) {
+            const patientKey = String(req.user.badgeOrPatientId || '').trim();
+            if (!patientKey) {
+                return res.status(200).json({ success: true, data: [] });
+            }
+            filter.patientId = patientKey;
+        }
+
+        const samples = await Sample.find(filter).sort({ createdAt: -1 });
 
         res.status(200).json({
             success: true,
@@ -154,11 +169,14 @@ exports.updateSampleStatus = async (req, res) => {
             });
         }
 
-        // Real-time notification
-        req.app.get('io').emit('sampleUpdated', {
-            sampleId: sample.sampleId,
-            status: sample.status
-        });
+        // Real-time notification to authenticated staff rooms
+        const io = req.app.get('io');
+        if (io) {
+            io.to('role:staff').emit('sampleUpdated', {
+                sampleId: sample.sampleId,
+                status: sample.status
+            });
+        }
 
         // Connect with Doctor Commission feature
         if (sample.status === 'Completed') {
