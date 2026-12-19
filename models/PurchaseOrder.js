@@ -21,6 +21,10 @@ const purchaseOrderSchema = new mongoose.Schema(
             required: true,
             default: 'MediChem Supplies Ltd'
         },
+        supplierEmail: {
+            type: String,
+            default: ''
+        },
         orderedOn: {
             type: String,
             required: true
@@ -45,6 +49,23 @@ const purchaseOrderSchema = new mongoose.Schema(
         },
         verifiedAt: {
             type: Date
+        },
+        // Module 3: Automated PDF PO & Ethereal Email tracking
+        emailedTo: {
+            type: String,
+            default: ''
+        },
+        emailedAt: {
+            type: Date,
+            default: null
+        },
+        emailMessageId: {
+            type: String,
+            default: ''
+        },
+        emailPreviewUrl: {
+            type: String,
+            default: ''
         }
     },
     { timestamps: true }
