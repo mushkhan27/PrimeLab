@@ -11,6 +11,10 @@ import PublicVerifyPage from './components/PublicVerifyPage';
 import SampleTracker from './components/SampleTracker';
 import DoctorCommissions from './components/DoctorCommissions';
 import Billing from './components/Billing';
+import Revenue from './components/Revenue';
+import Security from './components/Security';
+import PayPage from './components/PayPage';
+import PaymentResult from './components/PaymentResult';
 import Graphs from './components/Graphs';
 import SmartInputForm from './components/SmartInputForm';
 import TestTemplateManager from './components/TestTemplateManager';
@@ -68,6 +72,10 @@ export default function App() {
           <Route path="/verify" element={<PublicVerifyPage />} />
           <Route path="/verify/:reportId" element={<PublicVerifyPage />} />
 
+          {/* Public pages for online payment (patients on a phone are not logged in) */}
+          <Route path="/pay/:token" element={<PayPage />} />
+          <Route path="/payment-result" element={<PaymentResult />} />
+
           <Route
             path="/"
             element={
@@ -95,6 +103,8 @@ export default function App() {
             <Route path="home-collection" element={<HomeCollectionPage />} />
             <Route path="commission" element={<DoctorCommissions />} />
             <Route path="billing" element={<Billing />} />
+            <Route path="revenue" element={<Revenue />} />
+            <Route path="security" element={<Security />} />
             <Route path="graphs" element={<Graphs />} />
           </Route>
         </Routes>

@@ -37,6 +37,12 @@ app.use('/api', require('./routes/commissionRoutes'));
 // Module 2 - Smart Billing & Discounts (Argha)
 app.use('/api', require('./routes/billRoutes'));
 
+// Module 3 - online payment (Stripe cards or SSLCommerz), QR pay link, refunds (Argha)
+app.use('/api', require('./routes/paymentRoutes'));
+
+// Module 3 - Revenue dashboard and Security dashboard (Argha)
+app.use('/api', require('./routes/dashboardRoutes'));
+
 // Module 1 &2 Graphs and QR report verification 
 app.use('/api/graphs', require('./routes/graphRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
