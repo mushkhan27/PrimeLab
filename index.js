@@ -5,6 +5,7 @@ const cors = require('cors');
 const http = require('http');
 const { Server } = require('socket.io');
 const { registerSocketHandlers } = require('./socket/registerSocketHandlers');
+const { startExpiryCron } = require('./utils/expiryCron');
 
 const app = express();
 const server = http.createServer(app);
@@ -55,7 +56,10 @@ registerSocketHandlers(io);
 
 // Connect to MongoDB database
 mongoose.connect(process.env.MONGO_URI)
-    .then(() => console.log("Connected to PrimeLab MongoDB Database"))
+    .then(() => {
+        console.log("Connected to PrimeLab MongoDB Database");
+        startExpiryCron();
+    })
     .catch(err => console.log("Database connection error:", err));
 
 // isolated routes (Mushroor Module 1)

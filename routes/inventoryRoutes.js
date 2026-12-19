@@ -5,6 +5,8 @@ const Inventory = require('../models/Inventory');
 const PurchaseOrder = require('../models/PurchaseOrder');
 const AnomalyAlert = require('../models/AnomalyAlert');
 const { verifyToken, requireRole } = require('../middleware/authMiddleware');
+const { generatePurchaseOrderPdf, sendPurchaseOrderEmail, sendExpiryAlertEmail } = require('../utils/poMailer');
+const { scanInventoryAlerts } = require('../utils/expiryCron');
 
 // Helper: calculate stock status ("OK", "Low stock", "Expiring in 30 days", "Expired")
 function getStockStatus(item) {
@@ -469,6 +471,130 @@ router.patch('/anomalies/:id', verifyToken, requireRole('Owner'), async (req, re
             success: true,
             message: `Alert marked as ${alert.status}.`,
             data: alert
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+// =====================================================================
+// Feature 04 (Module 3): Expiry & PO Automation (PDF + Ethereal Email)
+// =====================================================================
+
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// GET /api/inventory/purchase-orders/:poNumber/pdf -> Download PO as PDF
+router.get('/purchase-orders/:poNumber/pdf', verifyToken, async (req, res) => {
+    try {
+        const po = await PurchaseOrder.findOne({ poNumber: req.params.poNumber });
+        if (!po) {
+            return res.status(404).json({
+                success: false,
+                message: `Purchase Order ${req.params.poNumber} not found.`
+            });
+        }
+
+        const pdfBuffer = await generatePurchaseOrderPdf(po);
+        const safeFilename = `${String(po.poNumber).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+        res.setHeader('Content-Length', pdfBuffer.length);
+        res.send(pdfBuffer);
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// POST /api/inventory/purchase-orders/:poNumber/send-email -> Email PDF PO via Ethereal
+router.post('/purchase-orders/:poNumber/send-email', verifyToken, requireRole('Manager', 'Owner'), async (req, res) => {
+    try {
+        const po = await PurchaseOrder.findOne({ poNumber: req.params.poNumber });
+        if (!po) {
+            return res.status(404).json({
+                success: false,
+                message: `Purchase Order ${req.params.poNumber} not found.`
+            });
+        }
+
+        const targetEmail = String(
+            req.body?.recipientEmail || po.supplierEmail || 'supplier-demo@medichem.example'
+        ).trim();
+
+        if (!SIMPLE_EMAIL_REGEX.test(targetEmail)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please provide a valid supplier email address.'
+            });
+        }
+
+        const result = await sendPurchaseOrderEmail(po, targetEmail);
+
+        po.supplierEmail = result.sentTo;
+        po.emailedTo = result.sentTo;
+        po.emailedAt = new Date();
+        po.emailMessageId = result.messageId;
+        po.emailPreviewUrl = result.previewUrl;
+        await po.save();
+
+        res.status(200).json({
+            success: true,
+            message: `Purchase Order ${po.poNumber} emailed to ${result.sentTo}.`,
+            previewUrl: result.previewUrl,
+            sentTo: result.sentTo,
+            data: po
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// GET /api/inventory/expiry-summary -> Check expiring & low-stock items (no email sent)
+router.get('/expiry-summary', verifyToken, async (req, res) => {
+    try {
+        const { expiringItems, lowStockItems } = await scanInventoryAlerts();
+        res.status(200).json({
+            success: true,
+            expiringCount: expiringItems.length,
+            lowStockCount: lowStockItems.length,
+            expiringItems,
+            lowStockItems
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// POST /api/inventory/expiry-alerts/send -> Manual trigger for the 6 AM scan + email
+router.post('/expiry-alerts/send', verifyToken, requireRole('Manager', 'Owner'), async (req, res) => {
+    try {
+        const targetEmail = String(req.body?.recipientEmail || 'owner@primelab.local').trim();
+        if (!SIMPLE_EMAIL_REGEX.test(targetEmail)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please provide a valid recipient email address.'
+            });
+        }
+
+        const { expiringItems, lowStockItems } = await scanInventoryAlerts();
+        if (expiringItems.length === 0 && lowStockItems.length === 0) {
+            return res.status(200).json({
+                success: true,
+                sent: false,
+                message: 'All reagents look healthy — no alert email needed.',
+                expiringItems,
+                lowStockItems
+            });
+        }
+
+        const result = await sendExpiryAlertEmail(expiringItems, lowStockItems, targetEmail);
+        res.status(200).json({
+            success: true,
+            sent: true,
+            message: `Alert email sent to ${result.sentTo} (${expiringItems.length} expiring, ${lowStockItems.length} low-stock).`,
+            previewUrl: result.previewUrl,
+            sentTo: result.sentTo,
+            expiringItems,
+            lowStockItems
         });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
