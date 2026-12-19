@@ -415,16 +415,23 @@ test('Home Collection enforces controlled status workflow and idempotent sample 
         assert.equal(second.alreadyRegistered, true);
         assert.equal(createdSampleDocs.length, 2);
 
-        // Google Maps service handles missing server key gracefully without inventing distances
-        const prevKey = process.env.GOOGLE_MAPS_SERVER_API_KEY;
-        delete process.env.GOOGLE_MAPS_SERVER_API_KEY;
-        const route = await computeDrivingRoute({
-            destinationAddress: 'Dhanmondi 27, Dhaka',
-            destinationLat: 23.7509,
-            destinationLng: 90.3761
-        });
-        if (prevKey !== undefined) process.env.GOOGLE_MAPS_SERVER_API_KEY = prevKey;
-
+// Google Maps service handles missing server key gracefully without inventing distances
+     const prevKey = process.env.GOOGLE_MAPS_SERVER_API_KEY;
+     const prevProvider = process.env.MAP_PROVIDER;
+     delete process.env.GOOGLE_MAPS_SERVER_API_KEY;
+     process.env.MAP_PROVIDER = 'google';
+     let route;
+     try {
+         route = await computeDrivingRoute({
+             destinationAddress: 'Dhanmondi 27, Dhaka',
+             destinationLat: 23.7509,
+             destinationLng: 90.3761
+         });
+     } finally {
+         if (prevKey !== undefined) process.env.GOOGLE_MAPS_SERVER_API_KEY = prevKey;
+         if (prevProvider !== undefined) process.env.MAP_PROVIDER = prevProvider;
+         else delete process.env.MAP_PROVIDER;
+     }
         assert.equal(route.available, false);
         assert.equal(route.distanceMeters, undefined);
         assert.match(route.externalDirectionsUrl, /^https:\/\/www\.google\.com\/maps\/dir\/\?/);
