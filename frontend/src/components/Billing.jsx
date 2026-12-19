@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
+import { io } from 'socket.io-client';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import BillPayments from './BillPayments';
+import { SERVER_URL } from './moneyHelpers';
 
 // ===== Module 2 - Smart Billing & Discounts (Argha) =====
 // What this screen does:
@@ -110,6 +113,23 @@ export default function Billing() {
     function reloadAll() {
         setReloadCount((count) => count + 1);
     }
+
+    // Live: when a bill is paid or changed anywhere (for example a patient paying with the
+    // QR code on their phone), load the bills again so this screen shows the new status.
+    useEffect(() => {
+        if (!isStaff) {
+            return undefined;
+        }
+        const socket = io(SERVER_URL);
+        function refresh() {
+            setReloadCount((count) => count + 1);
+        }
+        socket.on('billing:paid', refresh);
+        socket.on('billing:updated', refresh);
+        return () => {
+            socket.disconnect();
+        };
+    }, [isStaff]);
 
     // ----- Step 3: what happens when the user clicks something -----
 
@@ -233,8 +253,11 @@ export default function Billing() {
             toCollect += bill.totalAmount;
             unpaidCount += 1;
         }
+        if (bill.status === 'Paid' || bill.status === 'Refunded') {
+            // money that came in, minus any money given back
+            collected += bill.totalAmount - (bill.refundedAmount || 0);
+        }
         if (bill.status === 'Paid') {
-            collected += bill.totalAmount;
             paidCount += 1;
         }
         if (bill.status !== 'Cancelled') {
@@ -409,6 +432,8 @@ export default function Billing() {
                             <option value="All">All bills</option>
                             <option value="Unpaid">Unpaid</option>
                             <option value="Paid">Paid</option>
+                            <option value="OnHold">On hold</option>
+                            <option value="Refunded">Refunded</option>
                             <option value="Cancelled">Cancelled</option>
                         </select>
                     </div>
@@ -599,9 +624,21 @@ export default function Billing() {
                         </div>
                     )}
 
-                    {selectedBill.status === 'Paid' && (
+                    {/* Module 3: pay online, QR pay link, holds, refunds and the payment timeline */}
+                    <BillPayments
+                        bill={selectedBill}
+                        canManage={canManage}
+                        onChanged={(text) => {
+                            showMessage('success', text);
+                            reloadAll();
+                        }}
+                        onError={(text) => showMessage('error', text)}
+                    />
+
+                    {(selectedBill.status === 'Paid' || selectedBill.status === 'Refunded') && (
                         <p className="bl-note bl-note-paid">
                             Paid on {formatDate(selectedBill.paidAt)} by {selectedBill.paymentMethod || 'Cash'}.
+                            {selectedBill.refundedAmount > 0 && ' Refunded so far: ' + formatMoney(selectedBill.refundedAmount) + '.'}
                         </p>
                     )}
                     {selectedBill.status === 'Cancelled' && (
@@ -714,7 +751,7 @@ export default function Billing() {
 // ----- Small pieces used above -----
 
 function StatusBadge({ status }) {
-    return <span className={'bl-badge bl-badge-' + status.toLowerCase()}>{status}</span>;
+    return <span className={'bl-badge bl-badge-' + status.toLowerCase()}>{status === 'OnHold' ? 'On hold' : status}</span>;
 }
 
 // ----- The look of this screen. Colors come from the shared theme in index.css. -----
@@ -789,6 +826,8 @@ const styles = `
 .bl-badge-unpaid { background: var(--pl-warning-bg); color: #92400e; }
 .bl-badge-paid { background: var(--pl-success-bg); color: #047857; }
 .bl-badge-cancelled { background: #f1f5f9; color: var(--pl-subtle); }
+.bl-badge-onhold { background: #ffedd5; color: #9a3412; }
+.bl-badge-refunded { background: #e0f2fe; color: #075985; }
 
 .bl-summary { margin: 16px 0 0 auto; max-width: 340px; }
 .bl-summary > div { display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; }

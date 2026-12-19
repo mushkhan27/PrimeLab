@@ -21,9 +21,16 @@ export default function LayoutShell() {
     { to: '/billing', label: 'Billing', badge: 'M2' }
   ];
 
+argha-module3-payments-dashboard
+  // Module 3: only managers and owners see the money pages
+  if (user && (user.role === 'Manager' || user.role === 'Owner')) {
+    navItems.push({ to: '/revenue', label: 'Revenue', badge: 'M3' });
+    navItems.push({ to: '/security', label: 'Security', badge: 'M3' });
+
   // Module 3: Only Owner sees silent audit alerts in the sidebar
   if (user?.role === 'Owner') {
     navItems.push({ to: '/anomalies', label: 'Audit Alerts', badge: 'M3' });
+main
   }
 
   const roleColorMap = {
