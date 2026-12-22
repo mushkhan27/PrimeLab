@@ -5,6 +5,50 @@ import { useAuth } from '../context/AuthContext';
 import './InventoryModule.css';
 import './ReportVerification.css';
 
+function DoctorRecommendationCard({ report }) {
+  const rec = report?.recommendation;
+  if (!rec || !rec.specialty) return null;
+
+  const level = (report.severity || 'Normal').toLowerCase();
+  const titleText =
+    level === 'critical'
+      ? 'Urgent Alert — Smart Doctor Recommendation'
+      : level === 'warning'
+        ? 'Follow-Up Advised — Smart Doctor Recommendation'
+        : 'Smart Doctor Recommendation';
+
+  return (
+    <div className={`qr-rec-card ${level}`}>
+      <div className="qr-rec-head">
+        <span className="qr-rec-kicker">{titleText}</span>
+        <span className={`qr-sev-pill ${level}`}>{report.alertLabel || report.flag}</span>
+      </div>
+      <div className="qr-rec-specialty">Consult: {rec.specialty}</div>
+      <div className="qr-rec-urgency">{rec.urgency}</div>
+      {rec.reason && <p className="qr-rec-reason">{rec.reason}</p>}
+      {Array.isArray(rec.nextSteps) && rec.nextSteps.length > 0 && (
+        <ul className="qr-rec-steps">
+          {rec.nextSteps.map((step, idx) => (
+            <li key={idx}>{step}</li>
+          ))}
+        </ul>
+      )}
+      <div className="qr-rec-disclaimer">
+        Automated guidance based on reference thresholds — confirm with a licensed physician.
+      </div>
+    </div>
+  );
+}
+
+function extractTokenFromUrl(urlString) {
+  if (!urlString) return '';
+  try {
+    return new URL(urlString).searchParams.get('token') || '';
+  } catch {
+    return '';
+  }
+}
+
 export default function ReportVerification() {
   const { user } = useAuth();
 
@@ -13,18 +57,26 @@ export default function ReportVerification() {
   const [selectedReport, setSelectedReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [smsBusy, setSmsBusy] = useState(false);
   const [banner, setBanner] = useState(null);
 
   // Issue New Report Form State
   const [patientName, setPatientName] = useState('');
   const [patientId, setPatientId] = useState('');
+  const [patientPhone, setPatientPhone] = useState('');
   const [sampleId, setSampleId] = useState('');
   const [testType, setTestType] = useState('Blood Sugar (Fasting)');
   const [resultValue, setResultValue] = useState('');
 
+  // Module 3: Report Ready + Twilio SMS state
+  const [smsPhone, setSmsPhone] = useState('');
+  const [linkExpiry, setLinkExpiry] = useState('24h');
+
   // QR Verifier / Scanner State
   const [lookupId, setLookupId] = useState('');
-  const [verifyOutcome, setVerifyOutcome] = useState(null); // { valid: bool, message: string, report?: object }
+  const [verifyOutcome, setVerifyOutcome] = useState(null);
+
+  const canMarkReady = ['Technician', 'Manager', 'Owner'].includes(user?.role);
 
   async function fetchReports(selectFirst) {
     try {
@@ -45,6 +97,10 @@ export default function ReportVerification() {
     fetchReports(true);
   }, []);
 
+  useEffect(() => {
+    setSmsPhone(selectedReport?.patientPhone || '');
+  }, [selectedReport?._id]);
+
   async function handleIssueReport(e) {
     e.preventDefault();
     setBusy(true);
@@ -54,6 +110,7 @@ export default function ReportVerification() {
       const res = await api.post('/reports', {
         patientName,
         patientId,
+        patientPhone,
         sampleId,
         testType,
         resultValue: Number(resultValue),
@@ -65,6 +122,7 @@ export default function ReportVerification() {
       setSelectedReport(created);
       setPatientName('');
       setPatientId('');
+      setPatientPhone('');
       setSampleId('');
       setResultValue('');
       await fetchReports(false);
@@ -75,6 +133,75 @@ export default function ReportVerification() {
       });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleMarkReportReady() {
+    if (!selectedReport) return;
+    setSmsBusy(true);
+    setBanner(null);
+
+    try {
+      const res = await api.post(
+        `/reports/${encodeURIComponent(selectedReport.reportId)}/ready`,
+        {
+          patientPhone: smsPhone,
+          expiresIn: linkExpiry,
+          frontendOrigin: window.location.origin
+        }
+      );
+
+      setSelectedReport(res.data.data);
+      const isFailure = res.data.smsResult?.status === 'Failed';
+      setBanner({
+        type: isFailure ? 'error' : 'success',
+        text: res.data.message
+      });
+      await fetchReports(false);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err.response?.data?.message || 'Unable to mark report ready or send SMS.'
+      });
+    } finally {
+      setSmsBusy(false);
+    }
+  }
+
+  async function handleDownloadByToken(downloadUrl, reportId) {
+    const token = extractTokenFromUrl(downloadUrl);
+    if (!token) {
+      setBanner({ type: 'error', text: 'No secure download token found for this report.' });
+      return;
+    }
+
+    setBanner(null);
+    try {
+      const res = await api.get('/reports/download', {
+        params: { token },
+        responseType: 'blob'
+      });
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', `${reportId}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      let msg = 'This download link has expired or is invalid.';
+      if (err.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed.message) msg = parsed.message;
+        } catch {
+          // keep default message
+        }
+      }
+      setBanner({ type: 'error', text: msg });
     }
   }
 
@@ -126,14 +253,15 @@ export default function ReportVerification() {
   const verifyUrl = selectedReport
     ? `${window.location.origin}/verify/${selectedReport.reportId}`
     : '';
+  const smsInfo = selectedReport?.smsNotification;
 
   return (
     <div className="pl-page">
       <div className="pl-page-header qr-no-print">
         <div>
-          <h1 className="pl-page-title">QR Code Report Verification</h1>
+          <h1 className="pl-page-title">QR Reports, Specialist Advice &amp; SMS Delivery</h1>
           <p className="pl-page-subtitle">
-            Issue cryptographically signed medical reports with scannable QR codes to prevent report forgery.
+            Issue SHA-256 signed reports with automatic specialist recommendations and expiring JWT SMS links.
           </p>
         </div>
 
@@ -162,7 +290,7 @@ export default function ReportVerification() {
               className={activeTab === 'issue' ? 'pl-tab-btn active' : 'pl-tab-btn'}
               onClick={() => setActiveTab('issue')}
             >
-              Issued Reports &amp; QR Generator ({reports.length})
+              Issued Reports &amp; SMS Delivery ({reports.length})
             </button>
             <button
               type="button"
@@ -175,7 +303,7 @@ export default function ReportVerification() {
         </div>
       </div>
 
-      {/* TAB 1: Issue & Print QR Medical Reports */}
+      {/* TAB 1: Issue, Specialist Recommendation, Ready SMS & Print QR */}
       {activeTab === 'issue' && (
         <>
           <div className="qr-grid">
@@ -183,7 +311,7 @@ export default function ReportVerification() {
             <div className="pl-card pl-card-pad qr-no-print">
               <h3 style={{ margin: '0 0 4px', fontSize: '16px' }}>Issue Verified Diagnostic Report</h3>
               <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>
-                Generates a unique Report ID, SHA-256 tamper-evident hash, and scannable QR badge.
+                Generates a SHA-256 seal, QR badge, and automatic specialist recommendation for abnormal values.
               </p>
 
               <form onSubmit={handleIssueReport} className="qr-form-grid">
@@ -225,14 +353,24 @@ export default function ReportVerification() {
                     type="number"
                     step="any"
                     required
-                    placeholder="e.g., 95"
+                    placeholder="e.g., 162"
                     value={resultValue}
                     onChange={(e) => setResultValue(e.target.value)}
                   />
                 </div>
 
-                <div className="pl-field qr-span-2">
-                  <label>Linked Sample Tube ID (Optional)</label>
+                <div className="pl-field">
+                  <label>Patient Phone (for SMS)</label>
+                  <input
+                    type="tel"
+                    placeholder="e.g., 01711000000"
+                    value={patientPhone}
+                    onChange={(e) => setPatientPhone(e.target.value)}
+                  />
+                </div>
+
+                <div className="pl-field">
+                  <label>Linked Sample Tube ID</label>
                   <input
                     type="text"
                     placeholder="e.g., SMP-104"
@@ -253,7 +391,7 @@ export default function ReportVerification() {
             <div>
               {!selectedReport ? (
                 <div className="pl-card pl-card-pad" style={{ color: '#64748b', textAlign: 'center' }}>
-                  No report selected. Issue a report on the left or click "Seed Demo Reports".
+                  No report selected. Issue a report on the left or click &quot;Seed Demo Reports&quot;.
                 </div>
               ) : (
                 <div className="qr-certificate">
@@ -261,8 +399,17 @@ export default function ReportVerification() {
                     <div>
                       <div className="qr-cert-lab">+ PrimeLab Diagnostic Center</div>
                       <div className="qr-cert-sub">Official Verified Laboratory Report &bull; Dhaka</div>
-                      <div style={{ marginTop: '8px' }}>
+                      <div style={{ marginTop: '8px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                         <span className="pl-pill pl-pill-received">Cryptographically Signed</span>
+                        <span
+                          className={
+                            selectedReport.reportStatus === 'Ready'
+                              ? 'pl-pill pl-pill-ok'
+                              : 'pl-pill pl-pill-pending'
+                          }
+                        >
+                          {selectedReport.reportStatus === 'Ready' ? 'Report Ready' : 'Pending Release'}
+                        </span>
                       </div>
                     </div>
 
@@ -280,7 +427,8 @@ export default function ReportVerification() {
                     <div>
                       <span>Patient / Sample ID</span>
                       <strong>
-                        {selectedReport.patientId} {selectedReport.sampleId ? `(${selectedReport.sampleId})` : ''}
+                        {selectedReport.patientId}{' '}
+                        {selectedReport.sampleId ? `(${selectedReport.sampleId})` : ''}
                       </strong>
                     </div>
                     <div>
@@ -304,16 +452,126 @@ export default function ReportVerification() {
 
                     <div style={{ textAlign: 'right' }}>
                       <div className="qr-result-val">
-                        {selectedReport.resultValue} <span style={{ fontSize: '13px', fontWeight: 500 }}>{selectedReport.unit}</span>
+                        {selectedReport.resultValue}{' '}
+                        <span style={{ fontSize: '13px', fontWeight: 500 }}>{selectedReport.unit}</span>
                       </div>
-                      <span className={selectedReport.flag === 'Normal' ? 'pl-pill pl-pill-ok' : 'pl-pill pl-pill-expiring'}>
-                        {selectedReport.flag}
+                      <span className={`qr-sev-pill ${(selectedReport.severity || 'Normal').toLowerCase()}`}>
+                        {selectedReport.alertLabel || selectedReport.flag}
                       </span>
                     </div>
                   </div>
 
+                  {/* Module 3 Feature 1: Smart Doctor Recommendation */}
+                  <DoctorRecommendationCard report={selectedReport} />
+
                   <div className="qr-hash-box">
                     <strong>SHA-256 SEAL:</strong> {selectedReport.verificationHash}
+                  </div>
+
+                  {/* Module 3 Feature 2: Mark Report Ready + Twilio SMS + JWT Download Link */}
+                  <div className="qr-ready-panel qr-no-print">
+                    <div className="qr-ready-title">Report Ready &amp; Twilio SMS Dispatch</div>
+                    <p className="qr-ready-sub">
+                      Marks the report ready, mints a time-sensitive JWT link, and sends an SMS via Twilio
+                      (uses simulated preview mode if Twilio keys are not set in <code>.env</code>).
+                    </p>
+
+                    {canMarkReady ? (
+                      <div className="qr-ready-row">
+                        <div className="pl-field" style={{ marginBottom: 0 }}>
+                          <label>Patient Mobile</label>
+                          <input
+                            type="tel"
+                            placeholder="01711000000 or +8801711000000"
+                            value={smsPhone}
+                            onChange={(e) => setSmsPhone(e.target.value)}
+                          />
+                        </div>
+                        <div className="pl-field" style={{ marginBottom: 0 }}>
+                          <label>JWT Link Expiry</label>
+                          <select value={linkExpiry} onChange={(e) => setLinkExpiry(e.target.value)}>
+                            <option value="1m">1 min (expiry demo)</option>
+                            <option value="1h">1 hour</option>
+                            <option value="24h">24 hours</option>
+                            <option value="7d">7 days</option>
+                          </select>
+                        </div>
+                        <button
+                          type="button"
+                          className="pl-btn pl-btn-primary"
+                          disabled={smsBusy}
+                          onClick={handleMarkReportReady}
+                        >
+                          {smsBusy
+                            ? 'Sending SMS...'
+                            : selectedReport.reportStatus === 'Ready'
+                              ? 'Resend Ready SMS'
+                              : 'Report Ready — Send SMS'}
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: '12px', color: '#64748b' }}>
+                        Only lab staff (Technician, Manager, or Owner) can release reports and trigger SMS delivery.
+                      </div>
+                    )}
+
+                    {smsInfo && smsInfo.status !== 'Not Sent' && (
+                      <div className="qr-sms-preview">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                          <span>
+                            <strong>SMS to:</strong> {smsInfo.recipientPhone}
+                            {smsInfo.messageSid ? ` (SID: ${smsInfo.messageSid})` : ''}
+                          </span>
+                          <span
+                            className={`qr-sev-pill ${
+                              smsInfo.status === 'Sent'
+                                ? 'normal'
+                                : smsInfo.status === 'Simulated'
+                                  ? 'warning'
+                                  : 'critical'
+                            }`}
+                          >
+                            {smsInfo.status === 'Simulated' ? 'Simulated Preview' : smsInfo.status}
+                          </span>
+                        </div>
+
+                        {smsInfo.previewBody && (
+                          <div className="qr-sms-bubble">{smsInfo.previewBody}</div>
+                        )}
+
+                        {selectedReport.downloadTokenExpiresAt && (
+                          <div style={{ color: '#475569', fontSize: '11px' }}>
+                            JWT link expires:{' '}
+                            <strong>
+                              {new Date(selectedReport.downloadTokenExpiresAt).toLocaleString('en-GB')}
+                            </strong>
+                            {smsInfo.note ? ` • ${smsInfo.note}` : ''}
+                          </div>
+                        )}
+
+                        {smsInfo.downloadUrl && (
+                          <div className="qr-sms-actions">
+                            <a
+                              href={smsInfo.downloadUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="pl-btn pl-btn-secondary"
+                              style={{ padding: '5px 10px', fontSize: '12px' }}
+                            >
+                              Open Secure Patient Link ↗
+                            </a>
+                            <button
+                              type="button"
+                              className="pl-btn pl-btn-secondary"
+                              style={{ padding: '5px 10px', fontSize: '12px' }}
+                              onClick={() => handleDownloadByToken(smsInfo.downloadUrl, selectedReport.reportId)}
+                            >
+                              Download PDF via JWT
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="qr-cert-actions qr-no-print">
@@ -354,8 +612,8 @@ export default function ReportVerification() {
                     <th>Report ID</th>
                     <th>Patient</th>
                     <th>Test &amp; Result</th>
-                    <th>Status</th>
-                    <th>Scans</th>
+                    <th>Severity &amp; Specialist</th>
+                    <th>Delivery Status</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -368,49 +626,76 @@ export default function ReportVerification() {
                     </tr>
                   )}
                   {!loading &&
-                    reports.map((rep) => (
-                      <tr
-                        key={rep._id}
-                        className={selectedReport?.reportId === rep.reportId ? 'pl-row-checked' : ''}
-                      >
-                        <td className="pl-mono">
-                          <strong>{rep.reportId}</strong>
-                        </td>
-                        <td>
-                          <strong>{rep.patientName}</strong>
-                          <div style={{ fontSize: '12px', color: '#64748b' }}>{rep.patientId}</div>
-                        </td>
-                        <td>
-                          {rep.testType}: <strong>{rep.resultValue} {rep.unit}</strong>
-                        </td>
-                        <td>
-                          <span className={rep.flag === 'Normal' ? 'pl-pill pl-pill-ok' : 'pl-pill pl-pill-expiring'}>
-                            {rep.flag}
-                          </span>
-                        </td>
-                        <td className="pl-mono">{rep.scanCount}</td>
-                        <td>
-                          <div style={{ display: 'flex', gap: '8px' }}>
-                            <button
-                              type="button"
-                              className="pl-btn pl-btn-secondary"
-                              style={{ padding: '5px 10px', fontSize: '12px' }}
-                              onClick={() => setSelectedReport(rep)}
+                    reports.map((rep) => {
+                      const sevLevel = (rep.severity || 'Normal').toLowerCase();
+                      const smsStatus = rep.smsNotification?.status || 'Not Sent';
+
+                      return (
+                        <tr
+                          key={rep._id}
+                          className={selectedReport?.reportId === rep.reportId ? 'pl-row-checked' : ''}
+                        >
+                          <td className="pl-mono">
+                            <strong>{rep.reportId}</strong>
+                            <div style={{ fontSize: '11px', color: '#64748b' }}>{rep.scanCount} scan(s)</div>
+                          </td>
+                          <td>
+                            <strong>{rep.patientName}</strong>
+                            <div style={{ fontSize: '12px', color: '#64748b' }}>
+                              {rep.patientId}
+                              {rep.patientPhone ? ` • ${rep.patientPhone}` : ''}
+                            </div>
+                          </td>
+                          <td>
+                            {rep.testType}: <strong>{rep.resultValue} {rep.unit}</strong>
+                          </td>
+                          <td>
+                            <span className={`qr-sev-pill ${sevLevel}`}>
+                              {rep.alertLabel || rep.flag}
+                            </span>
+                            <div style={{ fontSize: '12px', color: '#334155', marginTop: '3px' }}>
+                              {rep.recommendation?.specialty || 'General Physician'}
+                            </div>
+                          </td>
+                          <td>
+                            <span
+                              className={
+                                rep.reportStatus === 'Ready'
+                                  ? 'pl-pill pl-pill-ok'
+                                  : 'pl-pill pl-pill-pending'
+                              }
                             >
-                              View QR
-                            </button>
-                            <button
-                              type="button"
-                              className="pl-btn pl-btn-primary"
-                              style={{ padding: '5px 10px', fontSize: '12px' }}
-                              onClick={() => handleSimulateScan(rep.reportId)}
-                            >
-                              Verify Scan
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              {rep.reportStatus || 'Pending'}
+                            </span>
+                            {smsStatus !== 'Not Sent' && (
+                              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '3px' }}>
+                                SMS: {smsStatus}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', gap: '8px' }}>
+                              <button
+                                type="button"
+                                className="pl-btn pl-btn-secondary"
+                                style={{ padding: '5px 10px', fontSize: '12px' }}
+                                onClick={() => setSelectedReport(rep)}
+                              >
+                                View
+                              </button>
+                              <button
+                                type="button"
+                                className="pl-btn pl-btn-primary"
+                                style={{ padding: '5px 10px', fontSize: '12px' }}
+                                onClick={() => handleSimulateScan(rep.reportId)}
+                              >
+                                Verify
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                 </tbody>
               </table>
             </div>
@@ -420,10 +705,10 @@ export default function ReportVerification() {
 
       {/* TAB 2: Interactive QR Scanner & Anti-Forgery Verifier */}
       {activeTab === 'verify' && (
-        <div className="pl-card pl-card-pad" style={{ maxWidth: '680px' }}>
+        <div className="pl-card pl-card-pad" style={{ maxWidth: '720px' }}>
           <h3 style={{ margin: '0 0 4px', fontSize: '17px' }}>Verify Printed Report Authenticity</h3>
           <p style={{ margin: '0 0 16px', fontSize: '13px', color: '#64748b' }}>
-            Scan a report QR code or enter its Report ID below to check its cryptographic signature against PrimeLab records.
+            Scan a report QR code or enter its Report ID below to verify its cryptographic seal and see specialist guidance.
           </p>
 
           <form
@@ -437,7 +722,7 @@ export default function ReportVerification() {
               type="text"
               className="pl-search-input"
               style={{ flex: 1, minWidth: '220px', fontFamily: 'JetBrains Mono, monospace' }}
-              placeholder="Enter Report ID (e.g., RPT-2026-1940)"
+              placeholder="Enter Report ID (e.g., RPT-2026-1345)"
               value={lookupId}
               onChange={(e) => setLookupId(e.target.value)}
             />
@@ -463,7 +748,7 @@ export default function ReportVerification() {
               <p style={{ margin: '0 0 14px', fontSize: '13px' }}>
                 SHA-256 signature matches PrimeLab central ledger. This printed medical report is genuine.
               </p>
-              <div className="qr-patient-strip" style={{ borderColor: '#a7f3d0' }}>
+              <div className="qr-patient-strip" style={{ borderColor: '#a7f3d0', marginBottom: '14px' }}>
                 <div>
                   <span>Report ID</span>
                   <strong>{verifyOutcome.report.reportId}</strong>
@@ -475,7 +760,7 @@ export default function ReportVerification() {
                 <div>
                   <span>Test Result</span>
                   <strong>
-                    {verifyOutcome.report.testType}: {verifyOutcome.report.resultValue} {verifyOutcome.report.unit} ({verifyOutcome.report.flag})
+                    {verifyOutcome.report.testType}: {verifyOutcome.report.resultValue} {verifyOutcome.report.unit} ({verifyOutcome.report.alertLabel || verifyOutcome.report.flag})
                   </strong>
                 </div>
                 <div>
@@ -483,6 +768,7 @@ export default function ReportVerification() {
                   <strong>{verifyOutcome.report.issuedBy}</strong>
                 </div>
               </div>
+              <DoctorRecommendationCard report={verifyOutcome.report} />
             </div>
           )}
 

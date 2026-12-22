@@ -117,6 +117,193 @@
   margin-top: 16px;
 }
 
+/* Module 3: Smart Doctor Recommendation Card */
+.qr-rec-card {
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 0 0 16px;
+  border: 1px solid #e2e8f0;
+  border-left-width: 5px;
+  font-size: 13px;
+}
+
+.qr-rec-card.normal {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  border-left-color: #059669;
+  color: #064e3b;
+}
+
+.qr-rec-card.warning {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  border-left-color: #d97706;
+  color: #78350f;
+}
+
+.qr-rec-card.critical {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  border-left-color: #dc2626;
+  color: #7f1d1d;
+}
+
+.qr-rec-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.qr-rec-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.qr-rec-specialty {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 2px;
+}
+
+.qr-rec-urgency {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.qr-rec-reason {
+  margin: 0 0 8px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.qr-rec-steps {
+  margin: 0;
+  padding-left: 18px;
+  color: #1e293b;
+  line-height: 1.45;
+}
+
+.qr-rec-disclaimer {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.qr-sev-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.qr-sev-pill.normal {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.qr-sev-pill.warning {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.qr-sev-pill.critical {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+/* Module 3: Report Ready & Twilio SMS Dispatch Panel */
+.qr-ready-panel {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.qr-ready-title {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.qr-ready-sub {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: #475569;
+}
+
+.qr-ready-row {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.qr-sms-preview {
+  margin-top: 12px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 12px;
+  color: #1e293b;
+}
+
+.qr-sms-bubble {
+  margin: 8px 0;
+  padding: 10px 12px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  border-radius: 8px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-word;
+  color: #134e4a;
+}
+
+.qr-sms-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.qr-token-box {
+  margin-top: 14px;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.qr-token-box.valid {
+  background: #f0fdfa;
+  border: 1px solid #5eead4;
+  color: #115e59;
+}
+
+.qr-token-box.expired {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+}
+
 /* Verification Result Banner (Public & Portal) */
 .qr-verify-valid {
   background: #ecfdf5;
@@ -153,7 +340,7 @@
 
 .qr-public-card {
   width: 100%;
-  max-width: 620px;
+  max-width: 680px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
@@ -163,6 +350,9 @@
 
 @media (max-width: 920px) {
   .qr-grid {
+    grid-template-columns: 1fr;
+  }
+  .qr-ready-row {
     grid-template-columns: 1fr;
   }
 }
