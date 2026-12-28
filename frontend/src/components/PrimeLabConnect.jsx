@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import api from '../api/client';
+import api, { SERVER_URL } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import './PrimeLabConnect.css';
 
-const BASE_URL = 'http://localhost:1631';
+
 
 const CATEGORIES = [
     'Test Preparation',
@@ -135,7 +135,7 @@ export default function PrimeLabConnect() {
 
     // Authenticated Socket.io connection + private room listeners
     useEffect(() => {
-        const socket = io(BASE_URL, {
+        const socket = io(SERVER_URL, {
             auth: { token: token || localStorage.getItem('primelab_token') || '' }
         });
         socketRef.current = socket;

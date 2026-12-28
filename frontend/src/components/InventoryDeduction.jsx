@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import axios from 'axios';
+import api from '../api/client';
 
 export default function InventoryDeduction() {
   const [reagent, setReagent] = useState('Glucose reagent');
@@ -9,7 +9,7 @@ export default function InventoryDeduction() {
   // New function to trigger the seed route in your backend
   const handleSeed = async () => {
     try {
-      await axios.post('http://localhost:1631/api/seed-inventory');
+      await api.post('/seed-inventory');
       setStatus('Success! Database seeded with initial 100 Glucose and 50 CBC.');
     } catch (error) {
       setStatus(`Seed Error: ${error.message}`);
@@ -19,7 +19,7 @@ export default function InventoryDeduction() {
   const handleDeduct = async (e) => {
     e.preventDefault();
     try {
-      const response = await axios.post('http://localhost:1631/api/inventory/deduct', {
+      const response = await api.post('/inventory/deduct', {
         itemName: reagent,
         amountUsed: amount
       });

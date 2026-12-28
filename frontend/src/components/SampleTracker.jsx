@@ -1,11 +1,11 @@
 import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import api from '../api/client';
+import api, { SERVER_URL } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { io } from 'socket.io-client';
 import './SampleTracker.css';
 
-const BASE_URL = 'http://localhost:1631';
+
 const API = '/samples';
 
 const statuses = ['Collected', 'Processing', 'Completed'];
@@ -87,7 +87,7 @@ function SampleTracker() {
             }
         };
 
-        const socket = io(BASE_URL, {
+        const socket = io(SERVER_URL, {
             auth: { token: token || localStorage.getItem('primelab_token') || '' }
         });
 

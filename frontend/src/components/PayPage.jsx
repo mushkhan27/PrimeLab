@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
 import { formatMoney, formatDateTime } from './moneyHelpers';
+import { API_BASE_URL } from '../api/client';
 
 // ===== Module 3 - the page a patient sees after scanning the QR code (Argha) =====
 // This page is PUBLIC: no login. It uses the secret code in the link to find one bill.
 // It talks to the same computer the page came from, so it also works on a phone
 // that opened http://<pc-ip>:5173 (a fixed "localhost" would point at the phone itself).
 
-const publicApi = axios.create({ baseURL: 'http://' + window.location.hostname + ':1631/api' });
+const publicApi = axios.create({ baseURL: API_BASE_URL });
 
 function messageOf(error) {
     if (error.response && error.response.data && error.response.data.message) {

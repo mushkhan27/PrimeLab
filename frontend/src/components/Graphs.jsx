@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../api/client';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
@@ -16,7 +16,7 @@ export default function Graphs() {
 
   const fetchGraphData = async (testType) => {
     try {
-      const response = await axios.get(`http://localhost:1631/api/graphs/${testType}`);
+      const response = await api.get(`/graphs/${encodeURIComponent(testType)}`);
       setChartData(response.data.data);
     } catch (error) {
       console.error("Error fetching graph data:", error);
@@ -35,7 +35,7 @@ export default function Graphs() {
     const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
     
     try {
-      await axios.post('http://localhost:1631/api/graphs', {
+      await api.post('/graphs', {
         testType: selectedTest,
         value: Number(newValue),
         date: today
@@ -51,7 +51,7 @@ export default function Graphs() {
 
   const handleSeedDB = async () => {
     try {
-      await axios.post('http://localhost:1631/api/graphs/seed/demo');
+      await api.post('/graphs/seed/demo');
       fetchGraphData(selectedTest);
       alert("Database Seeded!");
     } catch (error) {
