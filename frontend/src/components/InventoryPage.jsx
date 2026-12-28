@@ -1,16 +1,23 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import './InventoryModule.css';
 
 export default function InventoryPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('low'); // 'all' | 'low' | 'expiring'
   const [search, setSearch] = useState('');
   const [selectedNames, setSelectedNames] = useState([]);
+
+  // Registered Supplier accounts for PO targeting
+  const [suppliers, setSuppliers] = useState([]);
+  const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  const [restockSupplierId, setRestockSupplierId] = useState('');
 
   // Usage-Based Auto-Deduction (Module 1) state
   const [deductItem, setDeductItem] = useState('');
@@ -24,6 +31,33 @@ export default function InventoryPage() {
   // Feedback & busy state
   const [banner, setBanner] = useState(null); // { type: 'success' | 'error', text: string }
   const [busy, setBusy] = useState(false);
+
+  const canManagePo =
+    user?.role === 'Technician' || user?.role === 'Manager' || user?.role === 'Owner';
+
+  function findSupplierById(supplierId) {
+    for (let i = 0; i < suppliers.length; i++) {
+      if (suppliers[i]._id === supplierId) {
+        return suppliers[i];
+      }
+    }
+    return null;
+  }
+
+  async function fetchSuppliers() {
+    if (!canManagePo) return;
+    try {
+      const res = await api.get('/supplier/list');
+      const list = res.data.data || [];
+      setSuppliers(list);
+      if (list.length > 0) {
+        setSelectedSupplierId((prev) => prev || list[0]._id);
+        setRestockSupplierId((prev) => prev || list[0]._id);
+      }
+    } catch (err) {
+      console.error('Failed to load suppliers:', err);
+    }
+  }
 
   async function fetchInventory(autoSelectAlerts) {
     try {
@@ -61,6 +95,10 @@ export default function InventoryPage() {
   useEffect(() => {
     fetchInventory(true);
   }, []);
+
+  useEffect(() => {
+    fetchSuppliers();
+  }, [user?.role]);
 
   // Compute KPI counts with explicit loops
   let totalItems = items.length;
@@ -165,12 +203,19 @@ export default function InventoryPage() {
     setBusy(true);
     setBanner(null);
 
+    const chosenSupplier = findSupplierById(restockSupplierId);
+    const payload = {
+      itemName: restockItem,
+      physicalRemaining: Number(restockPhysical),
+      requestedQuantity: Number(restockQty)
+    };
+    if (chosenSupplier) {
+      payload.supplierId = chosenSupplier._id;
+      payload.supplier = chosenSupplier.companyName || chosenSupplier.name;
+    }
+
     try {
-      const res = await api.post('/inventory/restock-requests', {
-        itemName: restockItem,
-        physicalRemaining: Number(restockPhysical),
-        requestedQuantity: Number(restockQty)
-      });
+      const res = await api.post('/inventory/restock-requests', payload);
       setBanner({
         type: 'success',
         text: res.data.message
@@ -188,7 +233,7 @@ export default function InventoryPage() {
     }
   }
 
-  // Generate Purchase Order from selected items (Feeds Module 2)
+  // Generate Purchase Order from selected items (Feeds Module 2 + Supplier Portal)
   async function handleGeneratePO() {
     if (selectedNames.length === 0) return;
     setBusy(true);
@@ -208,17 +253,23 @@ export default function InventoryPage() {
       }
     }
 
+    const chosenSupplier = findSupplierById(selectedSupplierId);
+    const payload = {
+      supplier: chosenSupplier ? chosenSupplier.companyName || chosenSupplier.name : 'MediChem Supplies Ltd',
+      items: poItems
+    };
+    if (chosenSupplier) {
+      payload.supplierId = chosenSupplier._id;
+      payload.supplierEmail = chosenSupplier.email;
+    }
+
     try {
-      const res = await api.post('/inventory/purchase-orders', {
-        supplier: 'MediChem Supplies Ltd',
-        items: poItems
-      });
+      const res = await api.post('/inventory/purchase-orders', payload);
       setBanner({
         type: 'success',
         text: res.data.message
       });
       setSelectedNames([]);
-      // Navigate straight to Purchase Orders so the user/manager can verify it
       navigate('/purchase-orders');
     } catch (err) {
       setBanner({
@@ -237,6 +288,7 @@ export default function InventoryPage() {
       const res = await api.post('/inventory/seed-demo');
       setBanner({ type: 'success', text: res.data.message });
       await fetchInventory(true);
+      await fetchSuppliers();
     } catch (err) {
       setBanner({ type: 'error', text: err.response?.data?.message || 'Seed failed.' });
     } finally {
@@ -251,9 +303,14 @@ export default function InventoryPage() {
     return <span className="pl-pill pl-pill-ok">OK</span>;
   }
 
+  const activeSupplierObj = findSupplierById(selectedSupplierId);
+  const activeSupplierLabel = activeSupplierObj
+    ? activeSupplierObj.companyName || activeSupplierObj.name
+    : 'MediChem Supplies Ltd';
+
   return (
     <div className="pl-page">
-      {/* Page Header (Matches Figma) */}
+      {/* Page Header */}
       <div className="pl-page-header">
         <div>
           <h1 className="pl-page-title">Expiry and low-stock alerts</h1>
@@ -274,7 +331,7 @@ export default function InventoryPage() {
           <button
             type="button"
             className="pl-btn pl-btn-primary"
-            disabled={busy || selectedNames.length === 0}
+            disabled={busy || selectedNames.length === 0 || !canManagePo}
             onClick={handleGeneratePO}
           >
             Generate purchase order ({selectedNames.length})
@@ -288,7 +345,7 @@ export default function InventoryPage() {
         </div>
       )}
 
-      {/* 4 Figma KPI Cards */}
+      {/* 4 KPI Cards */}
       <div className="pl-kpi-grid">
         <div className="pl-kpi-card">
           <span className="pl-kpi-label">Total items</span>
@@ -423,14 +480,32 @@ export default function InventoryPage() {
         </div>
       </div>
 
-      {/* PO Review Footer Bar (Matches Figma) */}
+      {/* PO Review Footer Bar with Registered Supplier Selector */}
       {selectedNames.length > 0 && (
         <div className="pl-po-review-bar">
-          <div className="pl-po-review-info">
-            <strong>PO Review: </strong>
-            <span>
-              MediChem Supplies Ltd, {selectedNames.length} item{selectedNames.length > 1 ? 's' : ''}, PO-2026-DRAFT
-            </span>
+          <div className="pl-po-review-info" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <strong>PO Review: </strong>
+              <span>
+                {activeSupplierLabel}, {selectedNames.length} item{selectedNames.length > 1 ? 's' : ''}, PO-2026-DRAFT
+              </span>
+            </div>
+
+            {canManagePo && suppliers.length > 0 && (
+              <select
+                className="pl-search-input"
+                aria-label="Select supplier for purchase order"
+                value={selectedSupplierId}
+                onChange={(e) => setSelectedSupplierId(e.target.value)}
+                style={{ minWidth: '210px', padding: '6px 10px' }}
+              >
+                {suppliers.map((sup) => (
+                  <option key={sup._id} value={sup._id}>
+                    {sup.companyName || sup.name} ({sup.email})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="pl-header-actions">
@@ -444,7 +519,7 @@ export default function InventoryPage() {
             <button
               type="button"
               className="pl-btn pl-btn-primary"
-              disabled={busy}
+              disabled={busy || !canManagePo}
               onClick={handleGeneratePO}
             >
               Send &amp; Queue for Verification
@@ -498,48 +573,65 @@ export default function InventoryPage() {
         <div>
           <h3 style={{ margin: 0, fontSize: '16px' }}>Request Restock</h3>
           <p style={{ margin: '2px 0 0', fontSize: '13px', color: '#64748b' }}>
-            Enter the physical count left on the shelf to queue a new purchase order for manager review.
+            Enter the physical count left on the shelf to queue a new purchase order for the chosen supplier.
           </p>
         </div>
 
-        <form onSubmit={handleRestockSubmit} className="pl-restock-form">
-          <div className="pl-field">
-            <label>Reagent / Chemical</label>
-            <select value={restockItem} onChange={(e) => setRestockItem(e.target.value)}>
-              {items.map((item) => (
-                <option key={item._id} value={item.itemName}>
-                  {item.itemName} ({item.unit})
-                </option>
-              ))}
-            </select>
+        <form onSubmit={handleRestockSubmit} style={{ marginTop: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', alignItems: 'end' }}>
+            <div className="pl-field">
+              <label>Reagent / Chemical</label>
+              <select value={restockItem} onChange={(e) => setRestockItem(e.target.value)}>
+                {items.map((item) => (
+                  <option key={item._id} value={item.itemName}>
+                    {item.itemName} ({item.unit})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {canManagePo && suppliers.length > 0 && (
+              <div className="pl-field">
+                <label>Supplier</label>
+                <select value={restockSupplierId} onChange={(e) => setRestockSupplierId(e.target.value)}>
+                  {suppliers.map((sup) => (
+                    <option key={sup._id} value={sup._id}>
+                      {sup.companyName || sup.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="pl-field">
+              <label>Physical Stock Remaining</label>
+              <input
+                type="number"
+                min="0"
+                required
+                placeholder="e.g. 10"
+                value={restockPhysical}
+                onChange={(e) => setRestockPhysical(e.target.value)}
+              />
+            </div>
+
+            <div className="pl-field">
+              <label>Quantity to Order</label>
+              <input
+                type="number"
+                min="1"
+                required
+                value={restockQty}
+                onChange={(e) => setRestockQty(e.target.value)}
+              />
+            </div>
           </div>
 
-          <div className="pl-field">
-            <label>Physical Stock Remaining</label>
-            <input
-              type="number"
-              min="0"
-              required
-              placeholder="e.g. 10"
-              value={restockPhysical}
-              onChange={(e) => setRestockPhysical(e.target.value)}
-            />
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="pl-btn pl-btn-primary" disabled={busy || items.length === 0 || !canManagePo}>
+              Submit Restock Request
+            </button>
           </div>
-
-          <div className="pl-field">
-            <label>Quantity to Order</label>
-            <input
-              type="number"
-              min="1"
-              required
-              value={restockQty}
-              onChange={(e) => setRestockQty(e.target.value)}
-            />
-          </div>
-
-          <button type="submit" className="pl-btn pl-btn-primary" disabled={busy || items.length === 0}>
-            Submit Restock Request
-          </button>
         </form>
       </div>
     </div>

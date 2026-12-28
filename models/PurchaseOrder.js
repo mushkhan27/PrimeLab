@@ -4,6 +4,7 @@ const purchaseOrderItemSchema = new mongoose.Schema({
     itemName: { type: String, required: true },
     orderedQuantity: { type: Number, required: true },
     unit: { type: String, default: 'bottles' },
+    dispatchedQuantity: { type: Number, default: 0 },
     receivedQuantity: { type: Number, default: 0 },
     batchNo: { type: String, default: '' },
     expiryDate: { type: String, default: '' }
@@ -15,6 +16,11 @@ const purchaseOrderSchema = new mongoose.Schema(
             type: String,
             required: true,
             unique: true
+        },
+        supplierId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'User',
+            default: null
         },
         supplier: {
             type: String,
@@ -31,10 +37,40 @@ const purchaseOrderSchema = new mongoose.Schema(
         },
         status: {
             type: String,
-            enum: ['Pending', 'Received'],
+            enum: ['Pending', 'Confirmed', 'Dispatched', 'Declined', 'Received'],
             default: 'Pending'
         },
         items: [purchaseOrderItemSchema],
+        // Supplier confirmation / dispatch fields
+        expectedDeliveryDate: {
+            type: String,
+            default: ''
+        },
+        supplierNote: {
+            type: String,
+            default: ''
+        },
+        supplierInvoiceNumber: {
+            type: String,
+            default: ''
+        },
+        confirmedAt: {
+            type: Date,
+            default: null
+        },
+        dispatchedAt: {
+            type: Date,
+            default: null
+        },
+        declinedAt: {
+            type: Date,
+            default: null
+        },
+        declineReason: {
+            type: String,
+            default: ''
+        },
+        // Management verification fields
         invoiceNumber: {
             type: String,
             default: ''

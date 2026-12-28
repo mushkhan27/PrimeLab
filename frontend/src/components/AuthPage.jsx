@@ -6,7 +6,8 @@ const ROLES = [
   { id: 'Manager', label: 'Lab Manager', desc: 'Full inventory & PO receipt approval' },
   { id: 'Technician', label: 'Lab Technician', desc: 'Sample tracking & reagent usage' },
   { id: 'Owner', label: 'Center Owner', desc: 'Revenue, commissions & audit alerts' },
-  { id: 'Patient', label: 'Patient Portal', desc: 'Sample status & health trend graphs' }
+  { id: 'Patient', label: 'Patient Portal', desc: 'Sample status & health trend graphs' },
+  { id: 'Supplier', label: 'Supplier Portal', desc: 'Confirm, dispatch & track purchase orders' }
 ];
 
 export default function AuthPage() {
@@ -19,8 +20,19 @@ export default function AuthPage() {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('Manager');
   const [badgeOrPatientId, setBadgeOrPatientId] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [companyAddress, setCompanyAddress] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  function goToWorkspace(loggedInUser) {
+    if (loggedInUser && loggedInUser.role === 'Supplier') {
+      navigate('/supplier');
+    } else {
+      navigate('/');
+    }
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -28,12 +40,19 @@ export default function AuthPage() {
     setBusy(true);
 
     try {
+      let data;
       if (mode === 'login') {
-        await login(email, password);
+        data = await login(email, password);
       } else {
-        await register({ name, email, password, role, badgeOrPatientId });
+        const payload = { name, email, password, role, badgeOrPatientId };
+        if (role === 'Supplier') {
+          payload.companyName = companyName;
+          payload.contactPhone = contactPhone;
+          payload.companyAddress = companyAddress;
+        }
+        data = await register(payload);
       }
-      navigate('/');
+      goToWorkspace(data.user);
     } catch (err) {
       setError(err.response?.data?.message || 'Authentication failed. Check that backend is running on port 1631.');
     } finally {
@@ -45,8 +64,8 @@ export default function AuthPage() {
     setError('');
     setBusy(true);
     try {
-      await loginAsDemo(selectedRole);
-      navigate('/');
+      const data = await loginAsDemo(selectedRole);
+      goToWorkspace(data.user);
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to sign in with demo account.');
     } finally {
@@ -111,7 +130,7 @@ export default function AuthPage() {
           </div>
 
           <div className="pl-auth-heading">
-            <h2>{mode === 'login' ? 'Welcome back' : 'Register staff or patient account'}</h2>
+            <h2>{mode === 'login' ? 'Welcome back' : 'Register account'}</h2>
             <p>
               {mode === 'login'
                 ? 'Sign in with your PrimeLab credentials or use a quick role preset below.'
@@ -125,7 +144,7 @@ export default function AuthPage() {
             {mode === 'register' && (
               <>
                 <div className="pl-field">
-                  <label>Full Name</label>
+                  <label>{role === 'Supplier' ? 'Representative Full Name' : 'Full Name'}</label>
                   <input
                     type="text"
                     required
@@ -147,15 +166,51 @@ export default function AuthPage() {
                     </select>
                   </div>
                   <div className="pl-field">
-                    <label>Staff / Patient ID</label>
+                    <label>{role === 'Supplier' ? 'Supplier ID' : 'Staff / Patient ID'}</label>
                     <input
                       type="text"
-                      placeholder="e.g., MGR-1631"
+                      placeholder={role === 'Supplier' ? 'e.g., SUP-003' : 'e.g., MGR-1631'}
                       value={badgeOrPatientId}
                       onChange={(e) => setBadgeOrPatientId(e.target.value)}
                     />
                   </div>
                 </div>
+
+                {role === 'Supplier' && (
+                  <>
+                    <div className="pl-field">
+                      <label>Company Name</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g., MediChem Supplies Ltd"
+                        value={companyName}
+                        onChange={(e) => setCompanyName(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="pl-field-row">
+                      <div className="pl-field">
+                        <label>Contact Phone</label>
+                        <input
+                          type="text"
+                          placeholder="+88017..."
+                          value={contactPhone}
+                          onChange={(e) => setContactPhone(e.target.value)}
+                        />
+                      </div>
+                      <div className="pl-field">
+                        <label>Company Address</label>
+                        <input
+                          type="text"
+                          placeholder="Dhaka, Bangladesh"
+                          value={companyAddress}
+                          onChange={(e) => setCompanyAddress(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
               </>
             )}
 
@@ -196,6 +251,7 @@ export default function AuthPage() {
                   key={r.id}
                   type="button"
                   className="pl-demo-chip"
+                  style={r.id === 'Supplier' ? { gridColumn: '1 / -1' } : undefined}
                   disabled={busy}
                   onClick={() => handleQuickDemo(r.id)}
                   title={r.desc}

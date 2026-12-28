@@ -21,12 +21,28 @@ const userSchema = new mongoose.Schema(
         },
         role: {
             type: String,
-            enum: ['Patient', 'Technician', 'Manager', 'Owner'],
+            enum: ['Patient', 'Technician', 'Manager', 'Owner', 'Supplier'],
             default: 'Technician'
         },
         badgeOrPatientId: {
             type: String,
             default: ''
+        },
+        // Supplier profile fields (used when role is 'Supplier')
+        companyName: {
+            type: String,
+            default: '',
+            trim: true
+        },
+        contactPhone: {
+            type: String,
+            default: '',
+            trim: true
+        },
+        companyAddress: {
+            type: String,
+            default: '',
+            trim: true
         }
     },
     { timestamps: true }

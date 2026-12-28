@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import './InventoryModule.css';
+import './SupplierDashboard.css';
 
 export default function PurchaseOrdersPage() {
   const { user, loginAsDemo } = useAuth();
@@ -10,7 +11,7 @@ export default function PurchaseOrdersPage() {
 
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activePO, setActivePO] = useState(null); // The PO currently open in "Receive stock" mode
+  const [activePO, setActivePO] = useState(null); // PO currently open in "Receive stock" mode
 
   // Editable line-item state for Receive Stock screen
   const [lineItems, setLineItems] = useState([]);
@@ -23,7 +24,7 @@ export default function PurchaseOrdersPage() {
 
   // Module 3 Feature 4: PDF, Supplier Email & Expiry Automation state
   const [busyKey, setBusyKey] = useState('');
-  const [supplierEmail, setSupplierEmail] = useState('supplier-demo@medichem.example');
+  const [supplierEmail, setSupplierEmail] = useState('');
   const [alertEmail, setAlertEmail] = useState('owner@primelab.local');
   const [lastPreview, setLastPreview] = useState(null); // { label, url }
   const [expirySummary, setExpirySummary] = useState({
@@ -34,20 +35,10 @@ export default function PurchaseOrdersPage() {
 
   const isManager = user?.role === 'Manager' || user?.role === 'Owner';
 
-  async function fetchOrders(autoOpenFirstPending = false) {
+  async function fetchOrders() {
     try {
       const res = await api.get('/inventory/purchase-orders');
-      const list = res.data.data || [];
-      setOrders(list);
-
-      if (autoOpenFirstPending) {
-        for (let i = 0; i < list.length; i++) {
-          if (list[i].status === 'Pending') {
-            openReceiveForm(list[i]);
-            break;
-          }
-        }
-      }
+      setOrders(res.data.data || []);
     } catch (err) {
       console.error('Failed to load purchase orders:', err);
       setErrorMsg(err.response?.data?.message || 'Failed to load purchase orders.');
@@ -71,9 +62,18 @@ export default function PurchaseOrdersPage() {
   }
 
   useEffect(() => {
-    fetchOrders(false);
+    fetchOrders();
     fetchExpirySummary();
   }, []);
+
+  function renderStatusPill(status) {
+    if (status === 'Pending') return <span className="pl-pill pl-pill-pending">Pending</span>;
+    if (status === 'Confirmed') return <span className="pl-pill pl-pill-confirmed">Confirmed</span>;
+    if (status === 'Dispatched') return <span className="pl-pill pl-pill-dispatched">Dispatched</span>;
+    if (status === 'Declined') return <span className="pl-pill pl-pill-declined">Declined</span>;
+    if (status === 'Received') return <span className="pl-pill pl-pill-received">Received</span>;
+    return <span className="pl-pill">{status}</span>;
+  }
 
   function openReceiveForm(po) {
     setActivePO(po);
@@ -85,18 +85,25 @@ export default function PurchaseOrdersPage() {
 
     const copiedItems = [];
     for (let i = 0; i < po.items.length; i++) {
+      const item = po.items[i];
+      let defaultReceived = item.receivedQuantity;
+      if (po.status !== 'Received' && (po.status === 'Dispatched' || item.dispatchedQuantity > 0)) {
+        defaultReceived = item.dispatchedQuantity || 0;
+      }
+
       copiedItems.push({
-        itemName: po.items[i].itemName,
-        orderedQuantity: po.items[i].orderedQuantity,
-        unit: po.items[i].unit || 'bottles',
-        receivedQuantity: po.items[i].receivedQuantity,
-        batchNo: po.items[i].batchNo || '',
-        expiryDate: po.items[i].expiryDate || ''
+        itemName: item.itemName,
+        orderedQuantity: item.orderedQuantity,
+        dispatchedQuantity: item.dispatchedQuantity || 0,
+        unit: item.unit || 'bottles',
+        receivedQuantity: defaultReceived,
+        batchNo: item.batchNo || '',
+        expiryDate: item.expiryDate || ''
       });
     }
 
     setLineItems(copiedItems);
-    setInvoiceNumber(po.invoiceNumber || 'INV-77412');
+    setInvoiceNumber(po.invoiceNumber || po.supplierInvoiceNumber || 'INV-77412');
     setInvoiceFileName(po.invoiceFileName || 'invoice-77412.pdf');
   }
 
@@ -115,7 +122,7 @@ export default function PurchaseOrdersPage() {
     setLineItems(updated);
   }
 
-  // Client-side validation matching Figma rules
+  // Client-side validation matching backend rules (0 qty allowed without batch/expiry)
   function collectClientErrors() {
     const errs = [];
     if (!invoiceNumber || !invoiceNumber.trim()) {
@@ -132,12 +139,13 @@ export default function PurchaseOrdersPage() {
         errs.push(`Received quantity above ordered (${item.itemName}: ${qty} > ${item.orderedQuantity})`);
       }
 
-      if (!item.expiryDate || !item.expiryDate.trim()) {
-        errs.push(`Missing expiry date (${item.itemName})`);
-      }
-
-      if (!item.batchNo || !item.batchNo.trim()) {
-        errs.push(`Missing batch number (${item.itemName})`);
+      if (qty > 0) {
+        if (!item.expiryDate || !item.expiryDate.trim()) {
+          errs.push(`Missing expiry date (${item.itemName})`);
+        }
+        if (!item.batchNo || !item.batchNo.trim()) {
+          errs.push(`Missing batch number (${item.itemName})`);
+        }
       }
     }
     return errs;
@@ -167,7 +175,8 @@ export default function PurchaseOrdersPage() {
 
       setSuccessMsg(res.data.message);
       setActivePO(null);
-      await fetchOrders(false);
+      setSupplierEmail('');
+      await fetchOrders();
       await fetchExpirySummary();
     } catch (err) {
       const serverErrors = err.response?.data?.errors;
@@ -208,14 +217,21 @@ export default function PurchaseOrdersPage() {
     }
   }
 
-  async function handleSendPoEmail(po) {
+  async function handleSendPoEmail(po, useFormEmail) {
     setBusyKey(`email-${po.poNumber}`);
     setSuccessMsg('');
     setErrorMsg('');
     setLastPreview(null);
 
     try {
-      const targetEmail = (supplierEmail || po.supplierEmail || 'supplier-demo@medichem.example').trim();
+      const override = supplierEmail.trim();
+      let targetEmail = po.supplierEmail || 'supplier-demo@medichem.example';
+      if (useFormEmail && override) {
+        targetEmail = override;
+      } else if (!useFormEmail && override) {
+        targetEmail = override;
+      }
+
       const res = await api.post(
         `/inventory/purchase-orders/${encodeURIComponent(po.poNumber)}/send-email`,
         { recipientEmail: targetEmail }
@@ -228,7 +244,7 @@ export default function PurchaseOrdersPage() {
       if (activePO && activePO.poNumber === po.poNumber && res.data.data) {
         setActivePO(res.data.data);
       }
-      await fetchOrders(false);
+      await fetchOrders();
     } catch (err) {
       setErrorMsg(err.response?.data?.message || `Unable to email ${po.poNumber}.`);
     } finally {
@@ -284,7 +300,7 @@ export default function PurchaseOrdersPage() {
     });
   }
 
-  // ---------- View A: Figma "Receive stock" Verification Screen ----------
+  // ---------- View A: "Receive stock" Verification Screen ----------
   if (activePO) {
     const downloadingThis = busyKey === `pdf-${activePO.poNumber}`;
     const emailingThis = busyKey === `email-${activePO.poNumber}`;
@@ -294,7 +310,7 @@ export default function PurchaseOrdersPage() {
         <div className="pl-breadcrumb">
           <button type="button" onClick={() => navigate('/inventory')}>Inventory</button>
           {' / '}
-          <button type="button" onClick={() => setActivePO(null)}>Purchase Orders</button>
+          <button type="button" onClick={() => { setActivePO(null); setSupplierEmail(''); }}>Purchase Orders</button>
           {' / '}
           <span>{activePO.poNumber}</span>
           {' / Receive stock'}
@@ -322,7 +338,7 @@ export default function PurchaseOrdersPage() {
                 type="button"
                 className="pl-btn pl-btn-primary"
                 disabled={busy || Boolean(busyKey)}
-                onClick={() => handleSendPoEmail(activePO)}
+                onClick={() => handleSendPoEmail(activePO, true)}
               >
                 {emailingThis ? 'Sending Email...' : 'Email Supplier (PDF)'}
               </button>
@@ -370,7 +386,6 @@ export default function PurchaseOrdersPage() {
           </div>
         )}
 
-        {/* Figma Red Validation Banner */}
         {validationErrors.length > 0 && (
           <div className="pl-validation-banner">
             <strong>
@@ -398,8 +413,20 @@ export default function PurchaseOrdersPage() {
             </div>
             <div className="pl-meta-block">
               <span>Status</span>
-              <span className="pl-pill pl-pill-pending">{activePO.status}</span>
+              {renderStatusPill(activePO.status)}
             </div>
+            {activePO.expectedDeliveryDate && (
+              <div className="pl-meta-block">
+                <span>Expected delivery</span>
+                <strong>{activePO.expectedDeliveryDate}</strong>
+              </div>
+            )}
+            {activePO.supplierInvoiceNumber && (
+              <div className="pl-meta-block">
+                <span>Supplier invoice</span>
+                <strong className="pl-mono">{activePO.supplierInvoiceNumber}</strong>
+              </div>
+            )}
             {isManager && (
               <div className="pl-meta-block" style={{ minWidth: '230px' }}>
                 <span>Supplier Email (for PDF)</span>
@@ -408,11 +435,28 @@ export default function PurchaseOrdersPage() {
                   className="pl-cell-input"
                   value={supplierEmail}
                   onChange={(e) => setSupplierEmail(e.target.value)}
-                  placeholder="supplier-demo@medichem.example"
+                  placeholder="supplier@medichem.com"
                 />
               </div>
             )}
           </div>
+
+          {(activePO.status === 'Dispatched' || activePO.supplierNote) && (
+            <div className="pl-sup-note-box">
+              {activePO.status === 'Dispatched' && (
+                <div>
+                  <strong>Pre-filled from supplier dispatch</strong>
+                  {activePO.dispatchedAt ? ` (${formatShortDate(activePO.dispatchedAt)})` : ''}:
+                  {' '}verify physical quantities, batch numbers, and expiry dates before confirming receipt.
+                </div>
+              )}
+              {activePO.supplierNote && (
+                <div style={{ marginTop: activePO.status === 'Dispatched' ? '4px' : 0 }}>
+                  <strong>Supplier note:</strong> {activePO.supplierNote}
+                </div>
+              )}
+            </div>
+          )}
 
           {activePO.emailPreviewUrl && (
             <div style={{ marginBottom: '14px', fontSize: '13px', color: '#475569' }}>
@@ -436,6 +480,7 @@ export default function PurchaseOrdersPage() {
                 <tr>
                   <th>Reagent</th>
                   <th>Ordered</th>
+                  <th>Dispatched</th>
                   <th>Received</th>
                   <th>Batch no.</th>
                   <th>Expiry date</th>
@@ -445,8 +490,9 @@ export default function PurchaseOrdersPage() {
                 {lineItems.map((line, index) => {
                   const qtyNum = Number(line.receivedQuantity);
                   const qtyExceeds = !isNaN(qtyNum) && qtyNum > line.orderedQuantity;
-                  const missingExpiry = !line.expiryDate || !line.expiryDate.trim();
-                  const missingBatch = !line.batchNo || !line.batchNo.trim();
+                  const needsBatchMeta = !isNaN(qtyNum) && qtyNum > 0;
+                  const missingExpiry = needsBatchMeta && (!line.expiryDate || !line.expiryDate.trim());
+                  const missingBatch = needsBatchMeta && (!line.batchNo || !line.batchNo.trim());
 
                   return (
                     <tr key={index}>
@@ -455,6 +501,11 @@ export default function PurchaseOrdersPage() {
                       </td>
                       <td style={{ whiteSpace: 'nowrap', fontWeight: 500 }}>
                         {line.orderedQuantity} {line.unit}
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap', color: '#3730a3', fontWeight: 600 }}>
+                        {activePO.status === 'Dispatched' || line.dispatchedQuantity > 0
+                          ? `${line.dispatchedQuantity} ${line.unit}`
+                          : '—'}
                       </td>
                       <td>
                         <input
@@ -476,7 +527,7 @@ export default function PurchaseOrdersPage() {
                           type="text"
                           className={missingBatch ? 'pl-cell-input pl-input-error' : 'pl-cell-input'}
                           disabled={!isManager}
-                          placeholder="GL-88213"
+                          placeholder={needsBatchMeta ? 'GL-88213' : 'Optional (qty 0)'}
                           value={line.batchNo}
                           onChange={(e) => handleLineChange(index, 'batchNo', e.target.value)}
                         />
@@ -487,7 +538,7 @@ export default function PurchaseOrdersPage() {
                           type="text"
                           className={missingExpiry ? 'pl-cell-input pl-input-error' : 'pl-cell-input'}
                           disabled={!isManager}
-                          placeholder="DD Mon YYYY"
+                          placeholder={needsBatchMeta ? 'DD Mon YYYY' : 'Optional (qty 0)'}
                           value={line.expiryDate}
                           onChange={(e) => handleLineChange(index, 'expiryDate', e.target.value)}
                         />
@@ -530,7 +581,7 @@ export default function PurchaseOrdersPage() {
             <button
               type="button"
               className="pl-btn pl-btn-secondary"
-              onClick={() => setActivePO(null)}
+              onClick={() => { setActivePO(null); setSupplierEmail(''); }}
             >
               Cancel
             </button>
@@ -557,7 +608,7 @@ export default function PurchaseOrdersPage() {
         <div>
           <h1 className="pl-page-title">Purchase Orders &amp; Automation</h1>
           <p className="pl-page-subtitle">
-            Closed-loop restock control, PDF PO export, supplier email dispatch, and automated expiry alerts.
+            Closed-loop restock control, supplier dispatch tracking, PDF export, and automated expiry alerts.
           </p>
         </div>
 
@@ -683,13 +734,13 @@ export default function PurchaseOrdersPage() {
           )}
 
           {isManager && (
-            <div className="pl-field" style={{ minWidth: '240px', marginBottom: 0 }}>
-              <label>Supplier email for PO dispatch</label>
+            <div className="pl-field" style={{ minWidth: '260px', marginBottom: 0 }}>
+              <label>Override email (optional)</label>
               <input
                 type="email"
                 value={supplierEmail}
                 onChange={(e) => setSupplierEmail(e.target.value)}
-                placeholder="supplier-demo@medichem.example"
+                placeholder="Blank = use PO's supplier email"
               />
             </div>
           )}
@@ -732,22 +783,22 @@ export default function PurchaseOrdersPage() {
                 orders.map((po) => {
                   const isDownloading = busyKey === `pdf-${po.poNumber}`;
                   const isEmailing = busyKey === `email-${po.poNumber}`;
+                  const itemCount = po.items ? po.items.length : 0;
 
                   return (
                     <tr key={po._id}>
                       <td className="pl-mono">
                         <strong>{po.poNumber}</strong>
                       </td>
-                      <td>{po.supplier}</td>
-                      <td>{po.orderedOn}</td>
-                      <td>{po.items.length} reagent{po.items.length > 1 ? 's' : ''}</td>
                       <td>
-                        {po.status === 'Pending' ? (
-                          <span className="pl-pill pl-pill-pending">Pending</span>
-                        ) : (
-                          <span className="pl-pill pl-pill-received">Received</span>
+                        <div>{po.supplier}</div>
+                        {po.supplierEmail && (
+                          <div style={{ fontSize: '12px', color: '#64748b' }}>{po.supplierEmail}</div>
                         )}
                       </td>
+                      <td>{po.orderedOn}</td>
+                      <td>{itemCount} reagent{itemCount > 1 ? 's' : ''}</td>
+                      <td>{renderStatusPill(po.status)}</td>
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start' }}>
                           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -766,7 +817,7 @@ export default function PurchaseOrdersPage() {
                                 className="pl-btn pl-btn-secondary"
                                 style={{ padding: '5px 10px', fontSize: '12px' }}
                                 disabled={Boolean(busyKey)}
-                                onClick={() => handleSendPoEmail(po)}
+                                onClick={() => handleSendPoEmail(po, false)}
                               >
                                 {isEmailing ? 'Sending...' : 'Email PDF'}
                               </button>
@@ -785,19 +836,39 @@ export default function PurchaseOrdersPage() {
                         </div>
                       </td>
                       <td>
-                        {po.status === 'Pending' ? (
-                          <button
-                            type="button"
-                            className="pl-btn pl-btn-primary"
-                            style={{ padding: '6px 12px', fontSize: '13px' }}
-                            onClick={() => openReceiveForm(po)}
-                          >
-                            Receive &amp; Verify Stock
-                          </button>
-                        ) : (
+                        {po.status === 'Received' && (
                           <span style={{ fontSize: '12px', color: '#475569' }}>
                             Verified by <strong>{po.verifiedBy || 'Manager'}</strong> ({po.invoiceNumber})
                           </span>
+                        )}
+
+                        {po.status === 'Declined' && (
+                          <span style={{ fontSize: '12px', color: '#991b1b' }}>
+                            <strong>Declined:</strong> {po.declineReason || 'Unavailable'}
+                          </span>
+                        )}
+
+                        {(po.status === 'Pending' || po.status === 'Confirmed' || po.status === 'Dispatched') && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                            <button
+                              type="button"
+                              className="pl-btn pl-btn-primary"
+                              style={{ padding: '6px 12px', fontSize: '13px' }}
+                              onClick={() => openReceiveForm(po)}
+                            >
+                              {po.status === 'Dispatched' ? 'Verify Dispatched Stock' : 'Receive & Verify Stock'}
+                            </button>
+                            {po.status === 'Confirmed' && po.expectedDeliveryDate && (
+                              <span style={{ fontSize: '11px', color: '#1e40af' }}>
+                                ETA: {po.expectedDeliveryDate}
+                              </span>
+                            )}
+                            {po.status === 'Dispatched' && po.supplierInvoiceNumber && (
+                              <span style={{ fontSize: '11px', color: '#3730a3' }}>
+                                Supplier invoice: {po.supplierInvoiceNumber}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
                     </tr>
