@@ -2,7 +2,7 @@
 
 // Where our backend runs. The pay page uses the same computer name the browser used,
 // so a phone that opens http://192.168.0.5:5173 also talks to http://192.168.0.5:1631.
-export const SERVER_URL = 'http://localhost:1631';
+export { SERVER_URL } from '../api/client';
 
 // 1250 -> "৳1,250.00"
 export function formatMoney(amount) {

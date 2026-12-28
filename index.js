@@ -8,23 +8,68 @@ const { registerSocketHandlers } = require('./socket/registerSocketHandlers');
 const { startExpiryCron } = require('./utils/expiryCron');
 
 const app = express();
+app.set('trust proxy', 1);
 const server = http.createServer(app);
+
+// Shared CORS allowlist for both Express and Socket.IO
+// Supports comma-separated URLs in FRONTEND_URL plus local Vite dev server
+const allowedOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+if (process.env.FRONTEND_URL) {
+    const configuredOrigins = process.env.FRONTEND_URL.split(',');
+    for (let i = 0; i < configuredOrigins.length; i++) {
+        const cleanedOrigin = configuredOrigins[i].trim().replace(/\/+$/, '');
+        if (cleanedOrigin && !allowedOrigins.includes(cleanedOrigin)) {
+            allowedOrigins.push(cleanedOrigin);
+        }
+    }
+}
+
+function checkCorsOrigin(origin, callback) {
+    // Allow non-browser requests (health checks, curl, PowerShell, gateway callbacks)
+    if (!origin) {
+        return callback(null, true);
+    }
+    const normalizedOrigin = origin.replace(/\/+$/, '');
+    if (allowedOrigins.includes(normalizedOrigin)) {
+        return callback(null, true);
+    }
+    return callback(null, false);
+}
 
 // Real-time updates for the sample tracker (Moumita)
 const io = new Server(server, {
     cors: {
-        origin: "http://localhost:5173"
+        origin: checkCorsOrigin,
+        methods: ['GET', 'POST'],
+        credentials: true
     }
 });
 app.set('io', io);
 
 app.use(express.json());
-app.use(cors());
+app.use(cors({
+    origin: checkCorsOrigin,
+    credentials: true
+}));
 
+// Health check endpoint for hosting providers and live verification
+app.get('/api/health', (req, res) => {
+    const dbStateMap = {
+        0: 'disconnected',
+        1: 'connected',
+        2: 'connecting',
+        3: 'disconnecting'
+    };
+    const readyState = mongoose.connection.readyState;
+    res.status(readyState === 1 ? 200 : 503).json({
+        ok: readyState === 1,
+        service: 'PrimeLab API',
+        database: dbStateMap[readyState] || 'unknown'
+    });
+});
 
 // Authentication and role bassed access
 app.use('/api/auth', require('./routes/authRoutes'));
-
 
 // Module 1 - Real-time Status Sync (Moumita)
 app.use('/api/samples', require('./routes/sampleRoutes'));
@@ -44,7 +89,7 @@ app.use('/api', require('./routes/paymentRoutes'));
 // Module 3 - Revenue dashboard and Security dashboard (Argha)
 app.use('/api', require('./routes/dashboardRoutes'));
 
-// Module 1 &2 Graphs and QR report verification 
+// Module 1 &2 Graphs and QR report verification
 app.use('/api/graphs', require('./routes/graphRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
 
@@ -54,7 +99,6 @@ app.use('/api/home-collection', require('./routes/homeCollectionRoutes'));
 
 // Supplier Portal & Order Fulfillment (Mushroor)
 app.use('/api/supplier', require('./routes/supplierRoutes'));
-
 
 registerSocketHandlers(io);
 
@@ -70,7 +114,7 @@ mongoose.connect(process.env.MONGO_URI)
 const inventoryRoutes = require('./routes/inventoryRoutes');
 app.use('/api/inventory', inventoryRoutes);
 
-// Temporary route using fake data to test 
+// Temporary route using fake data to test
 const Inventory = require('./models/Inventory');
 app.post('/api/seed-inventory', async (req, res) => {
     try {
@@ -85,5 +129,6 @@ app.post('/api/seed-inventory', async (req, res) => {
     }
 });
 
-// Running the server using port 1631
-server.listen(1631, () => console.log(`Server running on port 1631`));
+// Running the server using injected PORT (hosts) or 1631 locally
+const PORT = process.env.PORT || 1631;
+server.listen(PORT, '0.0.0.0', () => console.log(`Server running on port ${PORT}`));

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from '../api/client';
 
 // Module 1 - Doctor Commission Calculator (Argha)
 //
@@ -17,7 +18,7 @@ import axios from 'axios';
 // All requests go to the backend on port 1631.
 // (If we add login later, the token can be added to this one object.)
 const api = axios.create({
-    baseURL: 'http://localhost:1631/api'
+    baseURL: API_BASE_URL
 });
 
 // Test names the backend already has a default price for.

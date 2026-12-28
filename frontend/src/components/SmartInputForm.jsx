@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import api from '../api/client';
+import api, { SERVER_URL } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import {
     computeSafeCalculation,
@@ -10,7 +10,7 @@ import {
 } from '../utils/safeCalculations';
 import './SmartInputForm.css';
 
-const BASE_URL = 'http://localhost:1631';
+
 const SMART_FORMS_API = '/smart-forms';
 const SAMPLES_API = '/samples';
 
@@ -138,7 +138,7 @@ function SmartInputForm() {
 
         fetchInitial();
 
-        const socket = io(BASE_URL, {
+        const socket = io(SERVER_URL, {
             auth: { token: token || localStorage.getItem('primelab_token') || '' }
         });
 

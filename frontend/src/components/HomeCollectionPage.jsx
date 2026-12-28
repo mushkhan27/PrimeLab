@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import api from '../api/client';
+import api, { SERVER_URL } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import HomeCollectionMap from './HomeCollectionMap';
 import './HomeCollection.css';
 
-const BASE_URL = 'http://localhost:1631';
+//const BASE_URL = 'http://localhost:1631';
 
 const DEFAULT_TIME_SLOTS = [
     '07:00 AM - 09:00 AM',
@@ -115,7 +115,7 @@ export default function HomeCollectionPage() {
         }
         loadInitial();
 
-        const socket = io(BASE_URL, {
+        const socket = io(SERVER_URL, {
             auth: { token: token || localStorage.getItem('primelab_token') || '' }
         });
         socket.on('homeCollectionUpdated', () => {
