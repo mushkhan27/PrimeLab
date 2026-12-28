@@ -82,7 +82,7 @@ export default function AuthPage() {
             <span className="pl-brand-cross">+</span>
             <span>PrimeLab</span>
           </div>
-          <span className="pl-env-pill">Diagnostic Operations v2.0</span>
+          
         </div>
 
         <div className="pl-auth-hero">
@@ -105,7 +105,7 @@ export default function AuthPage() {
         </div>
 
         <div className="pl-auth-footer-note">
-          PrimeLab Clinical Platform &bull; Group 09 (CSE471)
+          &copy; 2026 PrimeLab Clinical Systems
         </div>
       </div>
 

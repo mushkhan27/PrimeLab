@@ -24,27 +24,27 @@ export default function LayoutShell() {
     const navItems = [
       { to: '/', label: 'Dashboard', exact: true, badge: null },
       { to: '/samples', label: 'Samples', badge: 'Live' },
-      { to: '/smart-forms', label: 'Smart Forms', badge: 'M2' },
+      { to: '/smart-forms', label: 'Smart Forms', badge: null },
       { to: '/test-templates', label: 'Test Catalog', badge: 'Admin', roles: ['Manager', 'Owner'] },
-      { to: '/connect', label: 'PrimeLab Connect', badge: 'M3', roles: ['Patient', 'Technician', 'Manager', 'Owner'] },
-      { to: '/home-collection', label: 'Home Collection', badge: 'M3', roles: ['Patient', 'Technician', 'Manager', 'Owner'] },
-      { to: '/inventory', label: 'Inventory', badge: 'M1' },
-      { to: '/purchase-orders', label: 'Purchase Orders', badge: 'M2' },
-      { to: '/reports', label: 'QR Reports', badge: 'M2' },
+      { to: '/connect', label: 'PrimeLab Connect', badge: null, roles: ['Patient', 'Technician', 'Manager', 'Owner'] },
+      { to: '/home-collection', label: 'Home Collection', badge: null, roles: ['Patient', 'Technician', 'Manager', 'Owner'] },
+      { to: '/inventory', label: 'Inventory', badge: null },
+      { to: '/purchase-orders', label: 'Purchase Orders', badge: null },
+      { to: '/reports', label: 'QR Reports', badge: null },
       { to: '/graphs', label: 'Health Trends', badge: null },
       { to: '/commission', label: 'Commissions', badge: null },
-      { to: '/billing', label: 'Billing', badge: 'M2' }
+      { to: '/billing', label: 'Billing', badge: null }
     ];
 
     // Module 3: only managers and owners see the money pages
     if (user && (user.role === 'Manager' || user.role === 'Owner')) {
-      navItems.push({ to: '/revenue', label: 'Revenue', badge: 'M3' });
-      navItems.push({ to: '/security', label: 'Security', badge: 'M3' });
+      navItems.push({ to: '/revenue', label: 'Revenue', badge: null });
+      navItems.push({ to: '/security', label: 'Security', badge: null });
     }
 
     // Module 3: Owner-only audit alerts
     if (user?.role === 'Owner') {
-      navItems.push({ to: '/anomalies', label: 'Audit Alerts', badge: 'M3' });
+      navItems.push({ to: '/anomalies', label: 'Audit Alerts', badge: null });
     }
 
     for (let i = 0; i < navItems.length; i++) {

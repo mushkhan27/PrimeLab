@@ -19,7 +19,7 @@ export default function InventoryPage() {
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [restockSupplierId, setRestockSupplierId] = useState('');
 
-  // Usage-Based Auto-Deduction (Module 1) state
+  // Usage-Based Auto-Deduction state
   const [deductItem, setDeductItem] = useState('');
   const [deductAmount, setDeductAmount] = useState(2);
 
@@ -532,7 +532,7 @@ export default function InventoryPage() {
       <div className="pl-deduct-panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: '16px' }}>Usage-Based Auto-Deduction (Module 1)</h3>
+            <h3 style={{ margin: 0, fontSize: '16px' }}>Usage-Based Auto-Deduction</h3>
             <p style={{ margin: '2px 0 0', fontSize: '13px', color: '#64748b' }}>
               Simulate test completion to automatically subtract chemical milliliters/bottles from stock.
             </p>
