@@ -52,6 +52,10 @@ app.use('/api/reports', require('./routes/reportRoutes'));
 app.use('/api/connect', require('./routes/chatRoutes'));
 app.use('/api/home-collection', require('./routes/homeCollectionRoutes'));
 
+// Supplier Portal & Order Fulfillment (Mushroor)
+app.use('/api/supplier', require('./routes/supplierRoutes'));
+
+
 registerSocketHandlers(io);
 
 // Connect to MongoDB database

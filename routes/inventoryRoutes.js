@@ -4,6 +4,7 @@ const router = express.Router();
 const Inventory = require('../models/Inventory');
 const PurchaseOrder = require('../models/PurchaseOrder');
 const AnomalyAlert = require('../models/AnomalyAlert');
+const User = require('../models/User');
 const { verifyToken, requireRole } = require('../middleware/authMiddleware');
 const { generatePurchaseOrderPdf, sendPurchaseOrderEmail, sendExpiryAlertEmail } = require('../utils/poMailer');
 const { scanInventoryAlerts } = require('../utils/expiryCron');
@@ -39,6 +40,58 @@ function getTodayText() {
         month: 'short',
         year: 'numeric'
     });
+}
+
+// Helper: resolve a registered Supplier account to attach to a Purchase Order
+async function findSupplierForPo({ supplierId, supplier, supplierEmail }) {
+    if (supplierId) {
+        if (!mongoose.isValidObjectId(supplierId)) {
+            return { error: 'Invalid supplierId provided.' };
+        }
+        const byId = await User.findOne({ _id: supplierId, role: 'Supplier' })
+            .select('_id name email companyName');
+        if (!byId) {
+            return { error: 'Selected supplier account was not found.' };
+        }
+        return {
+            supplierId: byId._id,
+            supplier: byId.companyName || byId.name,
+            supplierEmail: byId.email
+        };
+    }
+
+    const cleanEmail = String(supplierEmail || '').trim().toLowerCase();
+    const cleanName = String(supplier || 'MediChem Supplies Ltd').trim();
+    const allSuppliers = await User.find({ role: 'Supplier' })
+        .select('_id name email companyName');
+
+    for (let i = 0; i < allSuppliers.length; i++) {
+        const candidate = allSuppliers[i];
+        const candidateEmail = String(candidate.email || '').trim().toLowerCase();
+        const candidateCompany = String(candidate.companyName || '').trim().toLowerCase();
+        const candidateName = String(candidate.name || '').trim().toLowerCase();
+
+        if (cleanEmail && candidateEmail === cleanEmail) {
+            return {
+                supplierId: candidate._id,
+                supplier: candidate.companyName || candidate.name,
+                supplierEmail: candidate.email
+            };
+        }
+        if (cleanName && (candidateCompany === cleanName.toLowerCase() || candidateName === cleanName.toLowerCase())) {
+            return {
+                supplierId: candidate._id,
+                supplier: candidate.companyName || candidate.name,
+                supplierEmail: candidate.email
+            };
+        }
+    }
+
+    return {
+        supplierId: null,
+        supplier: cleanName,
+        supplierEmail: cleanEmail
+    };
 }
 
 // GET /api/inventory -> Fetch all reagents with computed alert statuses
@@ -157,9 +210,9 @@ router.get('/purchase-orders', async (req, res) => {
 });
 
 // POST /api/inventory/purchase-orders -> Generate a new Pending Purchase Order
-router.post('/purchase-orders', verifyToken, async (req, res) => {
+router.post('/purchase-orders', verifyToken, requireRole('Technician', 'Manager', 'Owner'), async (req, res) => {
     try {
-        const { supplier, items } = req.body;
+        const { supplierId, supplier, supplierEmail, items } = req.body || {};
 
         if (!items || items.length === 0) {
             return res.status(400).json({
@@ -168,19 +221,35 @@ router.post('/purchase-orders', verifyToken, async (req, res) => {
             });
         }
 
+        const supplierInfo = await findSupplierForPo({ supplierId, supplier, supplierEmail });
+        if (supplierInfo.error) {
+            return res.status(400).json({
+                success: false,
+                message: supplierInfo.error
+            });
+        }
+
         const poNumber = await generatePoNumber();
-        const formattedItems = items.map((item) => ({
-            itemName: item.itemName,
-            orderedQuantity: Number(item.orderedQuantity) || 20,
-            unit: item.unit || 'bottles',
-            receivedQuantity: Number(item.orderedQuantity) || 20,
-            batchNo: item.batchNo || '',
-            expiryDate: item.expiryDate || ''
-        }));
+        const formattedItems = [];
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            const orderedQty = Number(item.orderedQuantity) || 20;
+            formattedItems.push({
+                itemName: item.itemName,
+                orderedQuantity: orderedQty,
+                unit: item.unit || 'bottles',
+                dispatchedQuantity: 0,
+                receivedQuantity: 0,
+                batchNo: item.batchNo || '',
+                expiryDate: item.expiryDate || ''
+            });
+        }
 
         const newPO = await PurchaseOrder.create({
             poNumber,
-            supplier: supplier || 'MediChem Supplies Ltd',
+            supplierId: supplierInfo.supplierId,
+            supplier: supplierInfo.supplier,
+            supplierEmail: supplierInfo.supplierEmail,
             orderedOn: getTodayText(),
             status: 'Pending',
             items: formattedItems
@@ -188,7 +257,7 @@ router.post('/purchase-orders', verifyToken, async (req, res) => {
 
         res.status(201).json({
             success: true,
-            message: `Purchase Order ${poNumber} created and queued for manager verification.`,
+            message: `Purchase Order ${poNumber} created and sent to ${supplierInfo.supplier}.`,
             data: newPO
         });
     } catch (error) {
@@ -201,7 +270,7 @@ router.post('/purchase-orders', verifyToken, async (req, res) => {
 router.post('/purchase-orders/:poNumber/receive', verifyToken, requireRole('Manager', 'Owner'), async (req, res) => {
     try {
         const { poNumber } = req.params;
-        const { items, invoiceNumber, invoiceFileName } = req.body;
+        const { items, invoiceNumber, invoiceFileName } = req.body || {};
 
         const po = await PurchaseOrder.findOne({ poNumber });
         if (!po) {
@@ -218,26 +287,62 @@ router.post('/purchase-orders/:poNumber/receive', verifyToken, requireRole('Mana
             });
         }
 
+        if (po.status === 'Declined') {
+            return res.status(409).json({
+                success: false,
+                message: `Purchase Order ${poNumber} was declined by the supplier and cannot be received.`
+            });
+        }
+
+        if (!Array.isArray(items) || items.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'Provide item verification details to confirm receipt.'
+            });
+        }
+
+        const submittedByName = {};
+        for (let i = 0; i < items.length; i++) {
+            const line = items[i] || {};
+            const nameKey = String(line.itemName || '').trim();
+            if (nameKey) {
+                submittedByName[nameKey] = line;
+            }
+        }
+
         const validationErrors = [];
         if (!invoiceNumber || !invoiceNumber.trim()) {
             validationErrors.push('Supplier invoice number is required.');
         }
 
-        for (let i = 0; i < items.length; i++) {
-            const line = items[i];
+        for (let i = 0; i < po.items.length; i++) {
+            const poItem = po.items[i];
+            const line = submittedByName[poItem.itemName];
+
+            if (!line) {
+                validationErrors.push(`${poItem.itemName}: Missing verification entry.`);
+                continue;
+            }
+
             const receivedQty = Number(line.receivedQuantity);
+            const batchNo = String(line.batchNo || '').trim();
+            const expiryDate = String(line.expiryDate || '').trim();
 
             if (isNaN(receivedQty) || receivedQty < 0) {
-                validationErrors.push(`${line.itemName}: Received quantity cannot be negative.`);
+                validationErrors.push(`${poItem.itemName}: Received quantity cannot be negative.`);
             }
-            if (receivedQty > line.orderedQuantity) {
-                validationErrors.push(`${line.itemName}: Received quantity (${receivedQty}) exceeds ordered quantity (${line.orderedQuantity}).`);
+            if (receivedQty > poItem.orderedQuantity) {
+                validationErrors.push(
+                    `${poItem.itemName}: Received quantity (${receivedQty}) exceeds ordered quantity (${poItem.orderedQuantity}).`
+                );
             }
-            if (!line.expiryDate || !line.expiryDate.trim()) {
-                validationErrors.push(`${line.itemName}: Expiry date is required.`);
-            }
-            if (!line.batchNo || !line.batchNo.trim()) {
-                validationErrors.push(`${line.itemName}: Batch number is required.`);
+            if (receivedQty > 0) {
+                if (!expiryDate) {
+                    validationErrors.push(`${poItem.itemName}: Expiry date is required.`);
+                }
+                if (!batchNo) {
+                    validationErrors.push(`${poItem.itemName}: Batch number is required.`);
+                }
             }
         }
 
@@ -249,19 +354,27 @@ router.post('/purchase-orders/:poNumber/receive', verifyToken, requireRole('Mana
             });
         }
 
-        // Atomically add stock, update batch/expiry, and reset totalDeducted for the new cycle
-        for (let i = 0; i < items.length; i++) {
-            const line = items[i];
+        // Update each existing PO line item in place (preserves supplier dispatchedQuantity)
+        // and atomically increment Inventory stock
+        for (let i = 0; i < po.items.length; i++) {
+            const poItem = po.items[i];
+            const line = submittedByName[poItem.itemName];
             const receivedQty = Number(line.receivedQuantity);
+            const batchNo = String(line.batchNo || '').trim();
+            const expiryDate = String(line.expiryDate || '').trim();
+
+            poItem.receivedQuantity = receivedQty;
+            if (batchNo) poItem.batchNo = batchNo;
+            if (expiryDate) poItem.expiryDate = expiryDate;
 
             if (receivedQty > 0) {
                 await Inventory.findOneAndUpdate(
-                    { itemName: line.itemName },
+                    { itemName: poItem.itemName },
                     {
                         $inc: { quantity: receivedQty },
                         $set: {
-                            batchNo: line.batchNo.trim(),
-                            expiryDate: line.expiryDate.trim(),
+                            batchNo,
+                            expiryDate,
                             totalDeducted: 0
                         }
                     }
@@ -269,7 +382,6 @@ router.post('/purchase-orders/:poNumber/receive', verifyToken, requireRole('Mana
             }
         }
 
-        po.items = items;
         po.invoiceNumber = invoiceNumber.trim();
         po.invoiceFileName = invoiceFileName ? invoiceFileName.trim() : '';
         po.status = 'Received';
@@ -293,9 +405,9 @@ router.post('/purchase-orders/:poNumber/receive', verifyToken, requireRole('Mana
 
 // POST /api/inventory/restock-requests
 // Looks like a normal restock request. Checks spill math silently in the background.
-router.post('/restock-requests', verifyToken, async (req, res) => {
+router.post('/restock-requests', verifyToken, requireRole('Technician', 'Manager', 'Owner'), async (req, res) => {
     try {
-        const { itemName, physicalRemaining, requestedQuantity } = req.body || {};
+        const { itemName, physicalRemaining, requestedQuantity, supplierId, supplier } = req.body || {};
         const reqQty = Number(requestedQuantity);
 
         if (!itemName || !String(itemName).trim()) {
@@ -321,11 +433,21 @@ router.post('/restock-requests', verifyToken, async (req, res) => {
             return res.status(404).json({ success: false, message: 'Reagent not found in inventory.' });
         }
 
+        const supplierInfo = await findSupplierForPo({
+            supplierId,
+            supplier: supplier || 'MediChem Supplies Ltd'
+        });
+        if (supplierInfo.error) {
+            return res.status(400).json({ success: false, message: supplierInfo.error });
+        }
+
         // 1. Always create the Pending PO normally so the technician sees standard workflow
         const poNumber = await generatePoNumber();
         const newPO = await PurchaseOrder.create({
             poNumber,
-            supplier: 'MediChem Supplies Ltd',
+            supplierId: supplierInfo.supplierId,
+            supplier: supplierInfo.supplier,
+            supplierEmail: supplierInfo.supplierEmail,
             orderedOn: getTodayText(),
             status: 'Pending',
             items: [
@@ -333,7 +455,8 @@ router.post('/restock-requests', verifyToken, async (req, res) => {
                     itemName: item.itemName,
                     orderedQuantity: reqQty,
                     unit: item.unit,
-                    receivedQuantity: reqQty,
+                    dispatchedQuantity: 0,
+                    receivedQuantity: 0,
                     batchNo: item.batchNo,
                     expiryDate: item.expiryDate
                 }
@@ -476,14 +599,15 @@ router.patch('/anomalies/:id', verifyToken, requireRole('Owner'), async (req, re
         res.status(500).json({ success: false, message: error.message });
     }
 });
+
 // =====================================================================
 // Feature 04 (Module 3): Expiry & PO Automation (PDF + Ethereal Email)
 // =====================================================================
 
 const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// GET /api/inventory/purchase-orders/:poNumber/pdf -> Download PO as PDF
-router.get('/purchase-orders/:poNumber/pdf', verifyToken, async (req, res) => {
+// GET /api/inventory/purchase-orders/:poNumber/pdf -> Download PO as PDF (lab staff)
+router.get('/purchase-orders/:poNumber/pdf', verifyToken, requireRole('Technician', 'Manager', 'Owner'), async (req, res) => {
     try {
         const po = await PurchaseOrder.findOne({ poNumber: req.params.poNumber });
         if (!po) {
@@ -549,7 +673,7 @@ router.post('/purchase-orders/:poNumber/send-email', verifyToken, requireRole('M
 });
 
 // GET /api/inventory/expiry-summary -> Check expiring & low-stock items (no email sent)
-router.get('/expiry-summary', verifyToken, async (req, res) => {
+router.get('/expiry-summary', verifyToken, requireRole('Technician', 'Manager', 'Owner'), async (req, res) => {
     try {
         const { expiringItems, lowStockItems } = await scanInventoryAlerts();
         res.status(200).json({
@@ -659,10 +783,21 @@ router.post('/seed-demo', async (req, res) => {
             }
         ]);
 
+        const mediChemInfo = await findSupplierForPo({
+            supplier: 'MediChem Supplies Ltd',
+            supplierEmail: 'supplier@medichem.com'
+        });
+        const bioDiagInfo = await findSupplierForPo({
+            supplier: 'BioDiagnostics Corp',
+            supplierEmail: 'supplier@biodiagnostics.com'
+        });
+
         await PurchaseOrder.create([
             {
                 poNumber: 'PO-2026-0142',
-                supplier: 'MediChem Supplies Ltd',
+                supplierId: mediChemInfo.supplierId,
+                supplier: mediChemInfo.supplier,
+                supplierEmail: mediChemInfo.supplierEmail,
                 orderedOn: '18 Oct 2026',
                 status: 'Pending',
                 items: [
@@ -670,7 +805,8 @@ router.post('/seed-demo', async (req, res) => {
                         itemName: 'Glucose reagent (GOD-PAP)',
                         orderedQuantity: 24,
                         unit: 'bottles',
-                        receivedQuantity: 24,
+                        dispatchedQuantity: 0,
+                        receivedQuantity: 0,
                         batchNo: 'GL-88213',
                         expiryDate: '14 Mar 2027'
                     },
@@ -678,7 +814,8 @@ router.post('/seed-demo', async (req, res) => {
                         itemName: 'CBC diluent',
                         orderedQuantity: 48,
                         unit: 'bottles',
-                        receivedQuantity: 48,
+                        dispatchedQuantity: 0,
+                        receivedQuantity: 0,
                         batchNo: 'CD-20417',
                         expiryDate: '02 Aug 2027'
                     },
@@ -686,7 +823,8 @@ router.post('/seed-demo', async (req, res) => {
                         itemName: 'HbA1c reagent kit',
                         orderedQuantity: 10,
                         unit: 'kits',
-                        receivedQuantity: 10,
+                        dispatchedQuantity: 0,
+                        receivedQuantity: 0,
                         batchNo: 'HB-5530',
                         expiryDate: '15 Sep 2027'
                     }
@@ -694,7 +832,9 @@ router.post('/seed-demo', async (req, res) => {
             },
             {
                 poNumber: 'PO-2026-0141',
-                supplier: 'BioDiagnostics Corp',
+                supplierId: bioDiagInfo.supplierId,
+                supplier: bioDiagInfo.supplier,
+                supplierEmail: bioDiagInfo.supplierEmail,
                 orderedOn: '04 Oct 2026',
                 status: 'Received',
                 invoiceNumber: 'INV-77109',
@@ -705,6 +845,7 @@ router.post('/seed-demo', async (req, res) => {
                         itemName: 'Urine test strips',
                         orderedQuantity: 15,
                         unit: 'boxes',
+                        dispatchedQuantity: 15,
                         receivedQuantity: 15,
                         batchNo: 'US-1190',
                         expiryDate: expiringSoonText

@@ -40,6 +40,10 @@ export function AuthProvider({ children }) {
     setUser(newUser);
   }
 
+  function updateUser(updatedUser) {
+    setUser(updatedUser);
+  }
+
   async function login(email, password) {
     const res = await api.post('/auth/login', { email, password });
     saveAuth(res.data.token, res.data.user);
@@ -58,7 +62,8 @@ export function AuthProvider({ children }) {
       Manager: 'manager@primelab.com',
       Technician: 'tech@primelab.com',
       Owner: 'owner@primelab.com',
-      Patient: 'patient@primelab.com'
+      Patient: 'patient@primelab.com',
+      Supplier: 'supplier@medichem.com'
     };
 
     const email = emailMap[role] || 'manager@primelab.com';
@@ -83,7 +88,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, loginAsDemo, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, login, register, loginAsDemo, updateUser, logout }}>
       {children}
     </AuthContext.Provider>
   );

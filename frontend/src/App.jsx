@@ -20,6 +20,9 @@ import SmartInputForm from './components/SmartInputForm';
 import TestTemplateManager from './components/TestTemplateManager';
 import PrimeLabConnect from './components/PrimeLabConnect';
 import HomeCollectionPage from './components/HomeCollectionPage';
+import SupplierDashboard from './components/SupplierDashboard';
+
+const LAB_ROLES = ['Patient', 'Technician', 'Manager', 'Owner'];
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -42,16 +45,26 @@ function ProtectedRoute({ children }) {
 function PublicOnlyRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return null;
-  if (user) return <Navigate to="/" replace />;
+  if (user) {
+    return <Navigate to={user.role === 'Supplier' ? '/supplier' : '/'} replace />;
+  }
   return children;
 }
 
 function RoleRoute({ allowedRoles, children }) {
   const { user } = useAuth();
   if (!user || !allowedRoles.includes(user.role)) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={user?.role === 'Supplier' ? '/supplier' : '/'} replace />;
   }
   return children;
+}
+
+function HomeRoute() {
+  const { user } = useAuth();
+  if (user?.role === 'Supplier') {
+    return <Navigate to="/supplier" replace />;
+  }
+  return <DashboardHome />;
 }
 
 export default function App() {
@@ -84,13 +97,41 @@ export default function App() {
               </ProtectedRoute>
             }
           >
-            <Route index element={<DashboardHome />} />
-            <Route path="inventory" element={<InventoryPage />} />
-            <Route path="purchase-orders" element={<PurchaseOrdersPage />} />
-            <Route path="anomalies" element={<AnomalyAlertsPage />} />
-            <Route path="reports" element={<ReportVerification />} />
-            <Route path="samples" element={<SampleTracker />} />
-            <Route path="smart-forms" element={<SmartInputForm />} />
+            <Route index element={<HomeRoute />} />
+
+            {/* Dedicated Supplier Portal Routes */}
+            <Route
+              path="supplier"
+              element={
+                <RoleRoute allowedRoles={['Supplier']}>
+                  <SupplierDashboard mode="incoming" />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="supplier/history"
+              element={
+                <RoleRoute allowedRoles={['Supplier']}>
+                  <SupplierDashboard mode="history" />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="supplier/profile"
+              element={
+                <RoleRoute allowedRoles={['Supplier']}>
+                  <SupplierDashboard mode="profile" />
+                </RoleRoute>
+              }
+            />
+
+            {/* Lab / Patient Workspace Routes (Blocked for Suppliers) */}
+            <Route path="inventory" element={<RoleRoute allowedRoles={LAB_ROLES}><InventoryPage /></RoleRoute>} />
+            <Route path="purchase-orders" element={<RoleRoute allowedRoles={LAB_ROLES}><PurchaseOrdersPage /></RoleRoute>} />
+            <Route path="anomalies" element={<RoleRoute allowedRoles={LAB_ROLES}><AnomalyAlertsPage /></RoleRoute>} />
+            <Route path="reports" element={<RoleRoute allowedRoles={LAB_ROLES}><ReportVerification /></RoleRoute>} />
+            <Route path="samples" element={<RoleRoute allowedRoles={LAB_ROLES}><SampleTracker /></RoleRoute>} />
+            <Route path="smart-forms" element={<RoleRoute allowedRoles={LAB_ROLES}><SmartInputForm /></RoleRoute>} />
             <Route
               path="test-templates"
               element={
@@ -99,13 +140,13 @@ export default function App() {
                 </RoleRoute>
               }
             />
-            <Route path="connect" element={<PrimeLabConnect />} />
-            <Route path="home-collection" element={<HomeCollectionPage />} />
-            <Route path="commission" element={<DoctorCommissions />} />
-            <Route path="billing" element={<Billing />} />
-            <Route path="revenue" element={<Revenue />} />
-            <Route path="security" element={<Security />} />
-            <Route path="graphs" element={<Graphs />} />
+            <Route path="connect" element={<RoleRoute allowedRoles={LAB_ROLES}><PrimeLabConnect /></RoleRoute>} />
+            <Route path="home-collection" element={<RoleRoute allowedRoles={LAB_ROLES}><HomeCollectionPage /></RoleRoute>} />
+            <Route path="commission" element={<RoleRoute allowedRoles={LAB_ROLES}><DoctorCommissions /></RoleRoute>} />
+            <Route path="billing" element={<RoleRoute allowedRoles={LAB_ROLES}><Billing /></RoleRoute>} />
+            <Route path="revenue" element={<RoleRoute allowedRoles={LAB_ROLES}><Revenue /></RoleRoute>} />
+            <Route path="security" element={<RoleRoute allowedRoles={LAB_ROLES}><Security /></RoleRoute>} />
+            <Route path="graphs" element={<RoleRoute allowedRoles={LAB_ROLES}><Graphs /></RoleRoute>} />
           </Route>
         </Routes>
       </Router>
